@@ -8,21 +8,18 @@ test('mesocycle label shows the mesocycle number and, when given, its name', () 
   assert.equal(mesocycleLabel({ phaseOrder: 0, name: '' }), '')
 })
 
-test('weeks 1-4 use section A', () => {
-  for (const week of [1, 2, 3, 4]) assert.equal(planSectionForWeek(week), 'A')
+test('sections alternate every 2 weeks inside a mesocycle: A, A, B, B, A, A', () => {
+  const phase = { weekStart: 15 }
+  assert.deepEqual([15, 16, 17, 18, 19, 20].map((week) => planSectionForWeek(week, phase)), ['A', 'A', 'B', 'B', 'A', 'A'])
 })
 
-test('weeks 5-8 use section B', () => {
-  for (const week of [5, 6, 7, 8]) assert.equal(planSectionForWeek(week), 'B')
+test('every mesocycle starts again at section A', () => {
+  // Cadete phases: weeks 1-3, 4-6 and 7-10.
+  assert.deepEqual([1, 2, 3].map((week) => planSectionForWeek(week, { weekStart: 1 })), ['A', 'A', 'B'])
+  assert.deepEqual([4, 5, 6].map((week) => planSectionForWeek(week, { weekStart: 4 })), ['A', 'A', 'B'])
+  assert.deepEqual([7, 8, 9, 10].map((week) => planSectionForWeek(week, { weekStart: 7 })), ['A', 'A', 'B', 'B'])
 })
 
-test('the third 4-week block goes back to section A', () => {
-  for (const week of [9, 10, 11, 12]) assert.equal(planSectionForWeek(week), 'A')
-  assert.equal(planSectionForWeek(13), 'B')
-  assert.equal(planSectionForWeek(40), 'B')
-  assert.equal(planSectionForWeek(42), 'A')
-})
-
-test('invalid week numbers fall back to section A', () => {
-  for (const week of [0, -3, Number.NaN, 2.5]) assert.equal(planSectionForWeek(week), 'A')
+test('invalid weeks or weeks before the mesocycle fall back to section A', () => {
+  for (const week of [0, -3, Number.NaN, 2.5, 6]) assert.equal(planSectionForWeek(week, { weekStart: 7 }), 'A')
 })

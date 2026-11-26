@@ -41,7 +41,7 @@ export function buildSeasonSessions(
     if (phase?.type !== 'training') continue
 
     // Every day of the week shares the plan session of the week's section; '' while the plan is pending.
-    const section = planSectionForWeek(weekNumber)
+    const section = planSectionForWeek(weekNumber, phase)
     const sessionId = getPlanItems(phase, section, catalog).length ? `${phase.id}-${section}` : ''
     for (let index = 0; index < season.frequency; index++) {
       rows.push({

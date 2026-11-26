@@ -929,7 +929,7 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
               SEMANA {{ currentWeekNumber }} DE {{ activePlan.totalWeeks }} ·
               MESOCICLO {{ currentPhase.phaseOrder
               }}<template v-if="isTrainingWeek">
-                · SECCIÓN {{ planSectionForWeek(currentWeekNumber) }}</template
+                · SECCIÓN {{ planSectionForWeek(currentWeekNumber, currentPhase) }}</template
               >
             </p>
             <h2>{{ currentPhase.name }}</h2>
@@ -1209,7 +1209,7 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
                     >Carga <strong>{{ ph.load }}/10</strong></span
                   >
                   <span v-if="ph.type === 'training'" class="week-cell-section"
-                    >Sección {{ planSectionForWeek(weekNumber) }}</span
+                    >Sección {{ planSectionForWeek(weekNumber, ph) }}</span
                   >
                   <span
                     v-if="

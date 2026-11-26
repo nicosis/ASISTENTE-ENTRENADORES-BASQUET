@@ -47,8 +47,11 @@ test('numbers the first session of the season as week 1, day 1 with its plan ses
 test('every day of a week shares the plan session of the week section', () => {
   const rows = buildSeasonSessions(season(), 42, catalog)
   assert.deepEqual([...new Set(rows.filter((row) => row.weekNumber === 1).map((row) => row.sessionId))], ['CAD27-MES01-A'])
-  assert.deepEqual([...new Set(rows.filter((row) => row.weekNumber === 5).map((row) => row.sessionId))], ['CAD27-MES02-B'])
-  assert.deepEqual([...new Set(rows.filter((row) => row.weekNumber === 9).map((row) => row.sessionId))], ['CAD27-MES03-A'])
+  const sessionOf = (week) => [...new Set(rows.filter((row) => row.weekNumber === week).map((row) => row.sessionId))]
+  // Each mesocycle restarts at A and switches every 2 weeks: MES01 1-3, MES02 4-6, MES03 7-10.
+  assert.deepEqual([1, 2, 3].map((week) => sessionOf(week)[0]), ['CAD27-MES01-A', 'CAD27-MES01-A', 'CAD27-MES01-B'])
+  assert.deepEqual([4, 5, 6].map((week) => sessionOf(week)[0]), ['CAD27-MES02-A', 'CAD27-MES02-A', 'CAD27-MES02-B'])
+  assert.deepEqual([7, 8, 9, 10].map((week) => sessionOf(week)[0]), ['CAD27-MES03-A', 'CAD27-MES03-A', 'CAD27-MES03-B', 'CAD27-MES03-B'])
 })
 
 test('weeks of a mesocycle with a pending plan keep their rows with an empty session id', () => {

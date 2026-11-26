@@ -31,7 +31,7 @@ Macrociclo → Fase (mesociclo) → Sección A/B de la semana → filas de `plan
 
 ### Sección A/B
 
-Las secciones se alternan en bloques de 4 semanas desde el inicio de la temporada, contando también las semanas de vacaciones: semanas 1-4 → A, 5-8 → B, 9-12 → A, y así sucesivamente (`planSectionForWeek` en `app/shared/planSection.ts`). Todos los días de entrenamiento de una semana usan la misma sesión: la del mesociclo de esa semana con su sección.
+Las secciones se alternan cada 2 semanas **dentro de cada mesociclo**, contando desde su primera semana: semanas 1-2 del mesociclo → A, 3-4 → B, 5-6 → A, y así sucesivamente. Cada mesociclo nuevo vuelve a empezar en A (`planSectionForWeek` en `app/shared/planSection.ts`). Por ejemplo, en cadete el mesociclo 3 (semanas 7-10) queda A, A, B, B. Todos los días de entrenamiento de una semana usan la misma sesión: la del mesociclo de esa semana con su sección.
 
 La vista de la semana, la de la sesión y la estructura anual muestran el mesociclo (`Mesociclo N`, con `mesocycleLabel`) y la sección A/B de cada semana de entrenamiento.
 

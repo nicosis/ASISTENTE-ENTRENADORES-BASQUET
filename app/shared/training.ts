@@ -251,7 +251,7 @@ export function getTrainingDataStatus(
     return { available: false, code: 'missing-phase', message: 'No hay una fase configurada para esta semana.' }
   }
 
-  const items = getPlanItems(phase, planSectionForWeek(params.weekNumber), catalog)
+  const items = getPlanItems(phase, planSectionForWeek(params.weekNumber, phase), catalog)
   if (!items.length) {
     return { available: false, code: 'pending-plan', message: pendingPlanMessage(phase) }
   }
@@ -369,7 +369,7 @@ export function getWeeklySessionsForMesocycle(
   frequency: Frequency,
   catalog: TrainingCatalogTables = defaultTrainingCatalog,
 ): PlanSessionRecord[] {
-  const section = planSectionForWeek(weekNumber)
+  const section = planSectionForWeek(weekNumber, phase)
   const items = getPlanItems(phase, section, catalog)
   if (!items.length) return unavailable('pending-plan', pendingPlanMessage(phase))
   return planSessionsFor(phase, section, items, frequency)
@@ -396,7 +396,7 @@ export function getHydratedSession(
   const { phase, weekInPhase, loadIndex, isDeload } =
     getMesocycleForWeek(plan.id, weekNumber, catalog, params.mesocycleId)
 
-  const section = planSectionForWeek(weekNumber)
+  const section = planSectionForWeek(weekNumber, phase)
   const items = getPlanItems(phase, section, catalog)
   if (!items.length) return unavailable('pending-plan', pendingPlanMessage(phase))
 

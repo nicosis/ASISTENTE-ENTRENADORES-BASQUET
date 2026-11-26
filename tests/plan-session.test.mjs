@@ -70,11 +70,12 @@ test('every training day of the week shares the same plan session', () => {
   assert.equal(getWeeklySessionsForMesocycle(catalog.mesocycles[0], 1, 2, catalog).length, 2)
 })
 
-test('section B rows are used from week 5 on', () => {
+test('section B rows are used in weeks 3-4 of the mesocycle, then A again', () => {
   const withLongPhase = { ...catalog, mesocycles: [phase(1, 1, 8)] }
-  const session = getHydratedSession({ ...params, weekNumber: 5 }, withLongPhase)
+  const session = getHydratedSession({ ...params, weekNumber: 3 }, withLongPhase)
   assert.equal(session.section, 'B')
   assert.deepEqual(session.blocks[0].items.map((entry) => entry.exerciseId), ['EJ-004'])
+  assert.equal(getHydratedSession({ ...params, weekNumber: 5 }, withLongPhase).section, 'A')
 })
 
 test('a mesocycle without plan rows is reported as pending', () => {
