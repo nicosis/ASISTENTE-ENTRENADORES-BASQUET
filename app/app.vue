@@ -8,6 +8,7 @@ import {
 } from "~/composables/useCoachWorkspace";
 import { isoToSpanishDate, spanishDateToIso } from "~/shared/spanishDate";
 import { phaseColorFor, phaseWeekNumbers } from "~/shared/phaseColors";
+import { mesocycleLabel, planSectionForWeek } from "~/shared/planSection";
 
 const {
   coach,
@@ -926,7 +927,10 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
           <div>
             <p class="eyebrow">
               SEMANA {{ currentWeekNumber }} DE {{ activePlan.totalWeeks }} ·
-              {{ currentPhase.id }}
+              MESOCICLO {{ currentPhase.phaseOrder
+              }}<template v-if="isTrainingWeek">
+                · SECCIÓN {{ planSectionForWeek(currentWeekNumber) }}</template
+              >
             </p>
             <h2>{{ currentPhase.name }}</h2>
             <span>
@@ -1153,7 +1157,8 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
               class="phase-badge"
               :style="{ background: phaseColorFor(currentPhase.phaseOrder) }"
             >
-              {{ currentPhase.name }} · Semana {{ currentWeekNumber }} (Carga
+              {{ mesocycleLabel(currentPhase) }} · Semana
+              {{ currentWeekNumber }} (Carga
               {{ currentWeekContext.loadIndex }}/10{{
                 currentWeekContext.isDeload ? " · Descarga" : ""
               }})
@@ -1170,6 +1175,7 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
             >
               <div class="phase-row-header">
                 <span class="phase-row-title">
+                  <span class="eyebrow">Mesociclo {{ ph.phaseOrder }}</span>
                   <strong>{{ ph.name }}</strong>
                   <small>Semanas {{ ph.weekStart }}–{{ ph.weekEnd }}</small>
                 </span>
@@ -1201,6 +1207,9 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
                   }}</span>
                   <span class="week-cell-load"
                     >Carga <strong>{{ ph.load }}/10</strong></span
+                  >
+                  <span v-if="ph.type === 'training'" class="week-cell-section"
+                    >Sección {{ planSectionForWeek(weekNumber) }}</span
                   >
                   <span
                     v-if="
@@ -1330,6 +1339,10 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
       </p>
       <p v-else class="eyebrow">
         SESIÓN · {{ session.duration }} MINUTOS TOTALES
+      </p>
+      <p class="eyebrow">
+        {{ mesocycleLabel(session.phase).toUpperCase() }} · SECCIÓN
+        {{ session.session.section }}
       </p>
       <h1>{{ session.objective }}</h1>
       <p class="session-rationale">{{ session.rationale }}</p>
@@ -2267,7 +2280,8 @@ legend {
   font-size: 11px;
   line-height: 1.25;
 }
-.week-cell-load {
+.week-cell-load,
+.week-cell-section {
   color: var(--muted);
   font-size: 11px;
 }

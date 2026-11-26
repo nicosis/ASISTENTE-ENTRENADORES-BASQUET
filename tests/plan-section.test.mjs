@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { planSectionForWeek } from '../app/shared/planSection.ts'
+import { mesocycleLabel, planSectionForWeek } from '../app/shared/planSection.ts'
+
+test('mesocycle label shows the mesocycle number and, when given, its name', () => {
+  assert.equal(mesocycleLabel({ phaseOrder: 3, name: 'Fuerza base' }), 'Mesociclo 3 · Fuerza base')
+  assert.equal(mesocycleLabel({ phaseOrder: 3, name: '' }), 'Mesociclo 3')
+  assert.equal(mesocycleLabel({ phaseOrder: 0, name: '' }), '')
+})
 
 test('weeks 1-4 use section A', () => {
   for (const week of [1, 2, 3, 4]) assert.equal(planSectionForWeek(week), 'A')
