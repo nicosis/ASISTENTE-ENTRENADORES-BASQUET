@@ -7,8 +7,15 @@ import {
   useCoachWorkspace,
 } from "~/composables/useCoachWorkspace";
 import { isoToSpanishDate, spanishDateToIso } from "~/shared/spanishDate";
+import { categoryLabelFor } from "~/composables/useCoachStorage";
 import { phaseColorFor, phaseWeekNumbers } from "~/shared/phaseColors";
 import { mesocycleLabel, planSectionForWeek } from "~/shared/planSection";
+
+/** Category label of a team's active season (seasons store only age_category). */
+function activeSeasonLabelFor(teamId: string): string {
+  const season = seasons.value.find((item) => item.teamId === teamId && item.status === "active");
+  return season ? categoryLabelFor(season.ageCategory) : "";
+}
 
 const {
   coach,
@@ -453,9 +460,7 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
             <p>{{ team.club }}</p>
             <div class="team-card-meta">
               <strong>{{
-                seasons.find(
-                  (item) => item.teamId === team.id && item.status === "active",
-                )?.category || "Sin temporada activa (cerrada)"
+                activeSeasonLabelFor(team.id) || "Sin temporada activa (cerrada)"
               }}</strong>
               <small>{{ playerCountByTeam.get(team.id) || 0 }} jugadores</small>
             </div>
@@ -709,7 +714,7 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
             }})
           </p>
           <h1>{{ activeTeam?.name }}</h1>
-          <p>{{ activeSeason?.category }} · {{ activeTeam?.club }}</p>
+          <p>{{ activeSeason ? categoryLabelFor(activeSeason.ageCategory) : '' }} · {{ activeTeam?.club }}</p>
           <p v-if="activeMicrocycle" class="microcycle-status">
             {{ microcycleStatusLabel(activeMicrocycle.status) }} · solo lectura
           </p>
@@ -814,7 +819,7 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
       <section class="season-summary">
         <div>
           <span>CATEGORÍA Y NIVEL</span>
-          <strong>{{ activeSeason?.category || "—" }}</strong>
+          <strong>{{ activeSeason ? categoryLabelFor(activeSeason.ageCategory) : "—" }}</strong>
         </div>
         <div>
           <span>ENTRENOS</span>

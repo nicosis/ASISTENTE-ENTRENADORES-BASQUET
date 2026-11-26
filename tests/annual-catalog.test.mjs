@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buildOperationalSheetTables, syncTrainingTablesToGoogleSheets } from '../server/utils/googleSheets.ts'
+import { buildOperationalSheetTables, parseOperationalTables, syncTrainingTablesToGoogleSheets } from '../server/utils/googleSheets.ts'
 
 const credentials = { spreadsheetId: 'unused', clientEmail: 'unused', privateKey: 'unused' }
 
 test('the app only builds operational tables, never catalog tabs', () => {
   const titles = buildOperationalSheetTables({}).map(table => table.title)
   assert.deepEqual(titles.sort(), [
-    'coaches', 'microcycles', 'players', 'season_sessions', 'seasons',
+    'coaches', 'players', 'season_holidays', 'season_sessions', 'season_weeks', 'seasons',
     'team_coaches', 'team_players', 'teams', 'weekly_reviews',
   ])
-  for (const title of ['macrocycles', 'mesocycles', 'plan', 'ejercicios', 'tests']) {
+  for (const title of ['plan_templates', 'plan_phases', 'plan', 'ejercicios', 'plan_tests', 'microcycles']) {
     assert.equal(titles.includes(title), false, `${title} is edited only in Google Sheets`)
   }
 })
@@ -31,4 +31,57 @@ test('sync refuses any payload that tries to write the catalog, before contactin
       /El catálogo no se escribe desde la aplicación/,
     )
   }
+})
+
+const operational = {
+  coaches: [{ id: 'ENT0001', name: 'Nicolás', role: 'admin' }],
+  teams: [{ id: 'EQU0001', name: 'Cadete', club: 'BG', status: 'active' }],
+  teamCoaches: [{ id: 'EQC0001', teamId: 'EQU0001', coachId: 'ENT0001', role: 'owner' }],
+  players: [{ id: 'JUG0001', name: 'Ana' }],
+  teamPlayers: [{ id: 'EJU0001', teamId: 'EQU0001', playerId: 'JUG0001', status: 'active' }],
+  seasons: [{
+    id: 'TEM0001', teamId: 'EQU0001', macrocycleId: 'CAD27', name: '2026-27', ageCategory: 'cadete',
+    startsAt: '2026-08-17', frequency: 3, context: '', status: 'active',
+    holidayWeeks: ['2026-12-28', '2026-12-21', '2026-12-21'],
+  }],
+  microcycles: [{
+    id: 'MIC000001', seasonId: 'TEM0001', mesocycleId: 'CAD27-MES01', weekNumber: 1,
+    weekStart: '2026-08-17', weekEnd: '2026-08-23', status: 'planned',
+  }],
+  seasonSessions: [
+    { id: 'TEM0001-S001', seasonId: 'TEM0001', sessionNumber: 1, weekNumber: 1, day: 'dia1', mesocycleId: 'CAD27-MES01', sessionId: 'CAD27-MES01-A', doneAt: '2026-08-17T18:00:00.000Z' },
+    { id: 'TEM0001-S002', seasonId: 'TEM0001', sessionNumber: 2, weekNumber: 1, day: 'dia2', mesocycleId: 'CAD27-MES01', sessionId: 'CAD27-MES01-A', doneAt: '' },
+  ],
+  reviews: [{ id: 'OBS0001', seasonWeekId: 'MIC000001', text: 'Buena semana' }],
+}
+
+// Sheets returns every cell as text: write the tables, read them back as strings.
+const asSheetTabs = (payload) => new Map(
+  buildOperationalSheetTables(payload).map((table) => [table.title, [table.headers, ...table.rows.map((row) => row.map(String))]]),
+)
+
+test('season tabs use the new columns: no category, no copied phase data, sessions with id and done_at', () => {
+  const tables = new Map(buildOperationalSheetTables(operational).map((table) => [table.title, table]))
+  assert.deepEqual(tables.get('seasons').headers, ['id', 'team_id', 'plan_template_id', 'name', 'age_category', 'frequency', 'starts_at', 'context', 'status'])
+  assert.deepEqual(tables.get('season_holidays').headers, ['season_id', 'week_start'])
+  assert.deepEqual(tables.get('season_holidays').rows, [['TEM0001', '2026-12-21'], ['TEM0001', '2026-12-28']])
+  assert.deepEqual(tables.get('season_weeks').headers, ['id', 'season_id', 'week_number', 'week_start', 'week_end', 'plan_phase_id', 'status'])
+  assert.deepEqual(tables.get('season_sessions').headers, ['id', 'season_id', 'session_number', 'week_number', 'day', 'plan_phase_id', 'plan_session_id', 'done_at'])
+  assert.deepEqual(tables.get('weekly_reviews').headers, ['id', 'season_week_id', 'text'])
+})
+
+test('operational tabs round-trip through Sheets, read by column name', () => {
+  const parsed = parseOperationalTables(asSheetTabs(operational))
+  assert.deepEqual(parsed, {
+    ...operational,
+    seasons: [{ ...operational.seasons[0], holidayWeeks: ['2026-12-21', '2026-12-28'] }],
+  })
+})
+
+test('operational tabs are read by column name, whatever the column order', () => {
+  const tabs = asSheetTabs(operational)
+  const [headers, ...rows] = tabs.get('season_sessions')
+  const order = headers.map((_, index) => index).reverse()
+  tabs.set('season_sessions', [order.map((index) => headers[index]), ...rows.map((row) => order.map((index) => row[index]))])
+  assert.deepEqual(parseOperationalTables(tabs).seasonSessions, operational.seasonSessions)
 })

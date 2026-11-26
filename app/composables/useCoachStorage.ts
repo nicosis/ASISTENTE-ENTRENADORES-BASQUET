@@ -48,10 +48,10 @@ export interface Season {
   teamId: string;
   macrocycleId?: string;
   name: string;
-  category: string;
   ageCategory: AgeCategory;
   startsAt: string;
   frequency: 1 | 2 | 3;
+  /** Monday ISO dates of the holiday weeks; stored as rows of `season_holidays`. */
   holidayWeeks?: string[];
   context: string;
   status: "active" | "closed";
@@ -66,8 +66,8 @@ export interface Team {
 
 export interface WeeklyReview {
   id: string;
-  seasonId: string;
-  weekStart: string;
+  /** Week it belongs to (`season_weeks.id`). */
+  seasonWeekId: string;
   text: string;
 }
 

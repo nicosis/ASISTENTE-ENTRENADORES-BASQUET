@@ -5,12 +5,57 @@ const DAY_MS = 86_400_000
 const WEEK_MS = 7 * DAY_MS
 
 export interface SeasonSessionRecord {
+  /** `${seasonId}-S${NNN}` with the session number of the season. */
+  id: string
   seasonId: string
   sessionNumber: number
   weekNumber: number
   day: TrainingDay
+  /** Phase of the plan template (`plan_phase_id`). */
   mesocycleId: string
+  /** Plan session `${phaseId}-${section}` (`plan_session_id`); '' while the plan is pending. */
   sessionId: string
+  /** ISO datetime when the session was marked done; '' when it is not done. */
+  doneAt: string
+}
+
+export function seasonSessionId(seasonId: string, sessionNumber: number): string {
+  return `${seasonId}-S${String(sessionNumber).padStart(3, '0')}`
+}
+
+function weekSessions(rows: SeasonSessionRecord[], seasonId: string, weekNumber: number): SeasonSessionRecord[] {
+  return rows
+    .filter((row) => row.seasonId === seasonId && row.weekNumber === weekNumber)
+    .sort((first, second) => first.sessionNumber - second.sessionNumber)
+}
+
+/** Sessions of a week marked as done, counted in order (the app marks them one after another). */
+export function doneCountForWeek(rows: SeasonSessionRecord[], seasonId: string, weekNumber: number): number {
+  const sessions = weekSessions(rows, seasonId, weekNumber)
+  const firstPending = sessions.findIndex((row) => !row.doneAt)
+  return firstPending === -1 ? sessions.length : firstPending
+}
+
+/**
+ * Marks the first `count` sessions of a week as done and the rest as not done.
+ * Sessions that stay done keep their original `doneAt`. Returns new row objects only for changed rows.
+ */
+export function setWeekSessionsDone(
+  rows: SeasonSessionRecord[],
+  seasonId: string,
+  weekNumber: number,
+  count: number,
+  now: string,
+): SeasonSessionRecord[] {
+  const order = new Map(weekSessions(rows, seasonId, weekNumber).map((row, index) => [row.id, index]))
+  return rows.map((row) => {
+    const index = order.get(row.id)
+    if (index === undefined) return row
+    const done = index < count
+    if (done && !row.doneAt) return { ...row, doneAt: now }
+    if (!done && row.doneAt) return { ...row, doneAt: '' }
+    return row
+  })
 }
 
 export interface SeasonSessionInput {
@@ -44,13 +89,16 @@ export function buildSeasonSessions(
     const section = planSectionForWeek(weekNumber, phase)
     const sessionId = getPlanItems(phase, section, catalog).length ? `${phase.id}-${section}` : ''
     for (let index = 0; index < season.frequency; index++) {
+      const sessionNumber = rows.length + 1
       rows.push({
+        id: seasonSessionId(season.id, sessionNumber),
         seasonId: season.id,
-        sessionNumber: rows.length + 1,
+        sessionNumber,
         weekNumber,
         day: TRAINING_DAYS[index]!,
         mesocycleId: phase.id,
         sessionId,
+        doneAt: '',
       })
     }
   }

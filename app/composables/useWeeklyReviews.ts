@@ -1,11 +1,20 @@
 import { computed, ref, type Ref } from 'vue'
-import { nextId, type Season, type WeeklyReview } from '~/composables/useCoachStorage'
+import { nextId, type WeeklyReview } from '~/composables/useCoachStorage'
+import type { MicrocycleRecord } from '~/shared/training'
+
+/** A review with the week it belongs to, for display. */
+export interface WeeklyReviewWithWeek extends WeeklyReview {
+  weekNumber: number
+  weekStart: string
+}
 
 export function useWeeklyReviews(params: {
   reviews: Ref<WeeklyReview[]>
+  /** Weeks of every season (`season_weeks`). */
+  weeks: Ref<MicrocycleRecord[]>
   activeSeasonId: Ref<string>
-  activeSeason: Ref<Season | undefined>
-  displayedWeekStart: Ref<string>
+  /** Season week currently displayed; reviews are attached to it. */
+  activeWeek: Ref<MicrocycleRecord | undefined>
   onSave: () => void
 }) {
   const reviewDraft = ref('')
@@ -13,26 +22,29 @@ export function useWeeklyReviews(params: {
   const historyModalOpen = ref(false)
   const selectedHistoryReviewId = ref<string | null>(null)
 
-  const activeWeekReview = computed(() =>
-    params.reviews.value.find(
-      (review) =>
-        review.seasonId === params.activeSeasonId.value &&
-        review.weekStart === params.displayedWeekStart.value,
-    ),
-  )
+  const activeWeekReview = computed(() => {
+    const weekId = params.activeWeek.value?.id
+    return weekId ? params.reviews.value.find((review) => review.seasonWeekId === weekId) : undefined
+  })
 
-  const seasonReviews = computed(() =>
-    params.reviews.value
-      .filter((review) => review.seasonId === params.activeSeasonId.value)
-      .sort((first, second) => second.weekStart.localeCompare(first.weekStart)),
-  )
+  const seasonReviews = computed<WeeklyReviewWithWeek[]>(() => {
+    const weeksById = new Map(
+      params.weeks.value
+        .filter((week) => week.seasonId === params.activeSeasonId.value)
+        .map((week) => [week.id, week]),
+    )
+    return params.reviews.value
+      .flatMap((review) => {
+        const week = weeksById.get(review.seasonWeekId)
+        return week ? [{ ...review, weekNumber: week.weekNumber, weekStart: week.weekStart }] : []
+      })
+      .sort((first, second) => second.weekNumber - first.weekNumber)
+  })
 
   const selectedHistoryReview = computed(
     () =>
-      seasonReviews.value.find(
-        (review) => review.id === selectedHistoryReviewId.value,
-      ) ||
-      activeWeekReview.value ||
+      seasonReviews.value.find((review) => review.id === selectedHistoryReviewId.value) ||
+      seasonReviews.value.find((review) => review.id === activeWeekReview.value?.id) ||
       seasonReviews.value[0],
   )
 
@@ -47,7 +59,8 @@ export function useWeeklyReviews(params: {
   }
 
   function saveReview(): void {
-    if (!reviewDraft.value.trim() || !params.activeSeason.value) return
+    const week = params.activeWeek.value
+    if (!reviewDraft.value.trim() || !week) return
     const existing = activeWeekReview.value
     if (existing) {
       existing.text = reviewDraft.value.trim()
@@ -57,8 +70,7 @@ export function useWeeklyReviews(params: {
           'OBS',
           params.reviews.value.map((item) => item.id),
         ),
-        seasonId: params.activeSeason.value.id,
-        weekStart: params.displayedWeekStart.value,
+        seasonWeekId: week.id,
         text: reviewDraft.value.trim(),
       })
     }

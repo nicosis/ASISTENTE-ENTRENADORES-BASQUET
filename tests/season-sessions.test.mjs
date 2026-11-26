@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buildSeasonSessions, firstExerciseIdOf } from '../app/shared/seasonSessions.ts'
+import { buildSeasonSessions, doneCountForWeek, firstExerciseIdOf, setWeekSessionsDone } from '../app/shared/seasonSessions.ts'
 
 // Same phase ranges as the 42-week cadete plan; plan rows only for mesocycles 1-3.
 const macrocycleId = 'CAD27'
@@ -35,12 +35,14 @@ const season = (overrides = {}) => ({
 test('numbers the first session of the season as week 1, day 1 with its plan session', () => {
   const rows = buildSeasonSessions(season(), 42, catalog)
   assert.deepEqual(rows[0], {
+    id: 'TEM-1-S001',
     seasonId: 'TEM-1',
     sessionNumber: 1,
     weekNumber: 1,
     day: 'dia1',
     mesocycleId: 'CAD27-MES01',
     sessionId: 'CAD27-MES01-A',
+    doneAt: '',
   })
 })
 
@@ -103,4 +105,18 @@ test('does not add rows for weeks that are not training weeks', () => {
     .flatMap((item) => Array.from({ length: item.weekEnd - item.weekStart + 1 }, (_, index) => item.weekStart + index)))
   const rows = buildSeasonSessions(season(), 42, catalog)
   assert.ok(rows.every((row) => trainingWeeks.has(row.weekNumber)))
+})
+
+test('weekly progress comes from done_at: marking done sets the first sessions, undo clears the last', () => {
+  const rows = buildSeasonSessions(season(), 42, catalog)
+  assert.equal(doneCountForWeek(rows, 'TEM-1', 2), 0)
+  const two = setWeekSessionsDone(rows, 'TEM-1', 2, 2, '2026-08-25T18:00:00.000Z')
+  assert.equal(doneCountForWeek(two, 'TEM-1', 2), 2)
+  assert.deepEqual(two.filter((row) => row.weekNumber === 2).map((row) => row.doneAt), ['2026-08-25T18:00:00.000Z', '2026-08-25T18:00:00.000Z', ''])
+  const three = setWeekSessionsDone(two, 'TEM-1', 2, 3, '2026-08-27T18:00:00.000Z')
+  assert.deepEqual(three.filter((row) => row.weekNumber === 2).map((row) => row.doneAt), ['2026-08-25T18:00:00.000Z', '2026-08-25T18:00:00.000Z', '2026-08-27T18:00:00.000Z'])
+  const undone = setWeekSessionsDone(three, 'TEM-1', 2, 1, 'unused')
+  assert.deepEqual(undone.filter((row) => row.weekNumber === 2).map((row) => row.doneAt), ['2026-08-25T18:00:00.000Z', '', ''])
+  assert.ok(undone.filter((row) => row.weekNumber !== 2).every((row, index) => row === rows.filter((r) => r.weekNumber !== 2)[index]))
+  assert.equal(doneCountForWeek(undone, 'OTRA', 2), 0)
 })

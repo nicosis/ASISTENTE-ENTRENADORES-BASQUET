@@ -11,22 +11,20 @@ Aplicación para que entrenadores den el módulo de preparación física de un p
 
 ## Modelo de datos actual
 
-Hay dos grupos de hojas. Los nombres son los que lee el código hoy.
+Hay tres capas: la biblioteca de ejercicios, la **plantilla** del plan (reutilizable) y la **temporada** de cada equipo (lo que se vive). Todas las pestañas se leen **por nombre de columna** (con su fila de encabezado), así que el orden de las columnas en la hoja no importa.
 
-### Catálogo (se edita en Google Sheets)
+### Biblioteca y plantilla (se editan en Google Sheets)
 
 | Hoja | Contenido |
 | --- | --- |
-| `macrocycles` | Plan anual completo (42 semanas, categoría cadete). |
-| `mesocycles` | Fases del plan: rango de semanas, tipo, objetivo y carga (intensidad 0-10). Su `phase_order` es el número de mesociclo que usa `plan`. |
+| `plan_templates` | Plantilla del plan anual (`id`, `name`, `age_category`, `total_weeks`): 42 semanas, categoría cadete. |
+| `plan_phases` | Fases (mesociclos) de una plantilla: `id`, `plan_template_id`, `phase_order`, `type`, `name`, `week_start`, `week_end`, `objective`, `load` (intensidad 0-10). Su `phase_order` es el número de mesociclo que usa `plan`. |
 | `plan` | Ejercicios de cada sesión, copiados del master: `id`, `mesociclo`, `bloque` (Activa, Rápido, Fuerte, Juega), `seccion` (A o B), `categoria`, `numero_ejercicio`, `ejercicio_id`, `descripcion` (tip propio de la fila, opcional), `carga` (repeticiones) y `tiempo` (segundos). |
 | `ejercicios` | Ficha de cada ejercicio, copiada del master: `ejercicio_id`, `nombre`, `tip_01`–`tip_03`, `progresion_facil` y `progresion_dificil`. |
-| `tests` | Pruebas del combine (S1, S21 y S42) con su protocolo. |
-
-`plan` y `ejercicios` se leen **por nombre de columna** (con su fila de encabezado), así que el orden de las columnas en la hoja no importa. El resto de las hojas se lee por posición.
+| `plan_tests` | Pruebas del combine (S1, S21 y S42) de una plantilla: `id`, `plan_template_id`, `test_order`, `name`, `protocol`, `milestone_weeks`. |
 
 ```text
-Macrociclo → Fase (mesociclo) → Sección A/B de la semana → filas de `plan` → ficha de `ejercicios`
+Plantilla → Fase (mesociclo) → Sección A/B de la semana → filas de `plan` → ficha de `ejercicios`
 ```
 
 ### Sección A/B
@@ -43,20 +41,23 @@ Si una semana cae en un mesociclo que todavía no tiene filas en `plan`, la apli
 
 | Entidad | Formato | Ejemplo | Origen |
 | --- | --- | --- | --- |
-| Macrociclo | `CAD` + año del plan | `CAD27` | Hoja `macrocycles`. Las 42 semanas son un dato (`totalWeeks`), no parte del ID. |
+| Plantilla | `CAD` + año del plan | `CAD27` | Hoja `plan_templates`. Las 42 semanas son un dato (`total_weeks`), no parte del ID. |
 | Fase | `{macro}-MES{NN}` | `CAD27-MES01` | Derivado del orden de la fase. |
 | Fila de plan | `M{NN}-{BLOQUE}-{sección}-{NNN}` | `M01-ACT-A-001` | Master. |
 | Ficha de ejercicio | `EJ-{NNN}` | `EJ-001` | Master. |
-| Sesión de plan | `{fase}-{sección}` | `CAD27-MES01-A` | Derivado; es el `session_id` de `season_sessions`. |
+| Sesión de plan | `{fase}-{sección}` | `CAD27-MES01-A` | Derivado; es el `plan_session_id` de `season_sessions`. |
+| Sesión de temporada | `{temporada}-S{NNN}` | `TEM0001-S001` | Número de sesión en la temporada. |
 | Test | `{macro}-T{NN}` | `CAD27-T01` | Orden del test. |
 
 ### Qué informa cada tabla de forma única
 
-- `mesocycles` informa cuántas fases hay, su rango de semanas, tipo, objetivo y `load` (intensidad de la fase, 0-10; `0` en vacaciones y combine).
+- `plan_phases` informa cuántas fases hay, su rango de semanas, tipo, objetivo y `load` (intensidad de la fase, 0-10; `0` en vacaciones y combine).
 - `plan` es la única fuente de dosis: `carga` y `tiempo` de cada ejercicio en su bloque y sección.
+- Las semanas de la temporada no copian el objetivo ni la carga: los leen de su fase (`plan_phase_id`).
+- El progreso se guarda por sesión (`season_sessions.done_at`), no como contador por semana.
 - El color lo decide el front (`app/shared/phaseColors.ts`).
 
-### Operación (la escribe la aplicación)
+### Temporada (la escribe la aplicación)
 
 | Hoja | Contenido |
 | --- | --- |
@@ -64,9 +65,11 @@ Si una semana cae en un mesociclo que todavía no tiene filas en `plan`, la apli
 | `teams` | Equipos, activos o archivados. |
 | `players` | Jugadores. |
 | `team_players` | Pertenencia de un jugador a un equipo, con fechas de alta y baja. |
-| `seasons` | Temporada de un equipo: fechas, días de entrenamiento y semanas de vacaciones. |
-| `microcycles` | Una fila por semana de temporada, generada al crear la temporada. |
-| `weekly_reviews` | Observaciones de cada semana. |
+| `seasons` | Temporada de un equipo: `id`, `team_id`, `plan_template_id`, `name`, `age_category`, `frequency`, `starts_at`, `context`, `status`. |
+| `season_holidays` | Una fila por semana de vacaciones: `season_id`, `week_start` (lunes). |
+| `season_weeks` | Una fila por semana de temporada, generada al crear la temporada: `id`, `season_id`, `week_number`, `week_start`, `week_end`, `plan_phase_id`, `status`. |
+| `season_sessions` | Una fila por sesión de la temporada: `id`, `season_id`, `session_number`, `week_number`, `day`, `plan_phase_id`, `plan_session_id`, `done_at` (vacío si no se hizo). |
+| `weekly_reviews` | Observaciones de cada semana: `id`, `season_week_id`, `text`. |
 
 Las filas actuales de la operación son de prueba. Las pestañas se conservan vacías (solo encabezados).
 
@@ -85,10 +88,10 @@ En la pantalla de la semana, cada tarjeta muestra `SESIÓN N · DÍA M`. **N** e
 El flujo completo, con las pestañas que toca cada paso, está en `odd/docs/flujo-creacion-temporada.pdf`. En resumen:
 
 1. El formulario pide el inicio (`dd/mm/aaaa`, con calendario), la frecuencia, las vacaciones (solo cadete) y el contexto.
-2. Al crear la temporada se cierran las activas del equipo, se crea una fila en `seasons` y se generan las semanas en `microcycles` (42 en cadete).
+2. Al crear la temporada se cierran las activas del equipo, se crea una fila en `seasons` (y sus vacaciones en `season_holidays`), se generan las semanas en `season_weeks` (42 en cadete) y las sesiones en `season_sessions`.
 3. La operación se sincroniza con `POST /api/sheets-sync`. El catálogo no se toca.
 
-Las sesiones no se generan al crear la temporada; se calculan al abrir cada día.
+El contenido de cada sesión se calcula al abrirla, a partir de `plan`; `season_sessions` guarda el número, el día, la sesión de plan y si se hizo.
 
 ## Google Sheets
 
@@ -104,7 +107,7 @@ No subas `.env` ni la clave privada al repositorio.
 
 - La lectura usa `GET /api/sheets-db`.
 - La escritura operativa usa `POST /api/sheets-sync`. Solo escribe las hojas de operación; si el cuerpo trae `catalog` o `includeCatalog: true`, responde con error.
-- El catálogo (`macrocycles`, `mesocycles`, `plan`, `ejercicios`, `tests`) se edita a mano en la hoja. Para actualizar el plan, copiá las filas de las pestañas `plan` y `ejercicios` del master en las pestañas del mismo nombre, con la fila de encabezado. La aplicación las lee en la siguiente carga (o con **Actualizar**).
+- El catálogo (`plan_templates`, `plan_phases`, `plan`, `ejercicios`, `plan_tests`) se edita a mano en la hoja. Para actualizar el plan, copiá las filas de las pestañas `plan` y `ejercicios` del master en las pestañas del mismo nombre, con la fila de encabezado. La aplicación las lee en la siguiente carga (o con **Actualizar**).
 
 ## Imágenes de ejercicios
 
@@ -156,4 +159,3 @@ node --test tests/*.test.mjs
 9. Mostrar en la pantalla de equipos el acceso compartido (`team_coaches`). La pestaña existe y el tipo está en el código; falta la interfaz.
 10. El chequeo de tipos (`nuxi typecheck`) no corre en este entorno porque requiere instalar `golar`. Los cambios de esta sesión se validaron con las pruebas y lectura de código.
 11. Cargar en `plan` los mesociclos 4 a 11 cuando estén confirmados (hoy solo están del 1 al 3).
-12. Las filas de `season_sessions` generadas con el modelo anterior conservan `session_id` del tipo `CAD27-MES01-D01`; como los datos son de prueba, se pueden borrar para que la aplicación las regenere.

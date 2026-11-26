@@ -56,19 +56,16 @@ export interface MesocycleRecord {
 
 export type MicrocycleStatus = 'planned' | 'active' | 'completed'
 
+/** A week of a season (tab `season_weeks`). Objective and load come from its phase. */
 export interface MicrocycleRecord {
   id: string
   seasonId: string
-  macrocycleId: string
+  /** Phase of the plan template (`plan_phase_id`). */
   mesocycleId: string
   weekNumber: number
   weekStart: string
   weekEnd: string
-  objective: string
-  loadIndex: number
   status: MicrocycleStatus
-  /** Sesiones completadas de la semana, contadas en orden (0 … frequency). */
-  sessionsDone: number
 }
 
 export interface TestRecord {
