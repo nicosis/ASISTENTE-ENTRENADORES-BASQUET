@@ -50,7 +50,6 @@ const {
   isCadeteHoliday,
   isHolidayWeek,
   isTrainingWeek,
-  holidayHomeSessions,
   seasonAssessments,
   canGoToPreviousWeek,
   canGoToNextWeek,
@@ -851,12 +850,22 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
       </section>
 
       <section v-if="!trainingDataStatus.available" class="panel-box">
-        <p class="eyebrow">INFORMACIÓN NO DISPONIBLE</p>
-        <h2>No se puede mostrar este entrenamiento</h2>
-        <p class="panel-lead">
-          {{ trainingDataStatus.message }} Revisá los datos relacionados en la
-          base de datos antes de continuar.
-        </p>
+        <template v-if="trainingDataStatus.code === 'pending-plan'">
+          <p class="eyebrow">PLAN PENDIENTE · SEMANA {{ currentWeekNumber }}</p>
+          <h2>Plan pendiente de confirmar</h2>
+          <p class="panel-lead">
+            {{ trainingDataStatus.message }} Cuando se carguen sus ejercicios
+            en la tabla plan, las sesiones aparecerán acá.
+          </p>
+        </template>
+        <template v-else>
+          <p class="eyebrow">INFORMACIÓN NO DISPONIBLE</p>
+          <h2>No se puede mostrar este entrenamiento</h2>
+          <p class="panel-lead">
+            {{ trainingDataStatus.message }} Revisá los datos relacionados en la
+            base de datos antes de continuar.
+          </p>
+        </template>
         <nav class="week-navigation" aria-label="Cambiar de semana">
           <button
             type="button"
@@ -947,25 +956,11 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
 
         <section v-if="isHolidayWeek" class="holiday-notice-card">
           <p class="eyebrow">SEMANA DE RECESO</p>
-          <h3>Descanso de pista: trabajo autónomo en casa</h3>
+          <h3>Descanso de pista</h3>
           <p>
-            Esta semana ({{ weekLabel }}) corresponde a vacaciones. Realiza las
-            actividades indicadas para esta semana.
+            Esta semana ({{ weekLabel }}) corresponde a vacaciones. No hay
+            sesiones programadas.
           </p>
-          <article
-            v-for="home in holidayHomeSessions"
-            :key="home.id"
-            class="holiday-session-card"
-          >
-            <h4>{{ home.name }} · {{ home.minutes }} min</h4>
-            <p>{{ home.format }}</p>
-            <ul>
-              <li v-for="item in home.items" :key="item.id">
-                <strong>{{ item.name }}</strong> — {{ item.dose }}<br />
-                <small>{{ item.cue }}</small>
-              </li>
-            </ul>
-          </article>
         </section>
 
         <template v-if="isTrainingWeek">
@@ -993,7 +988,7 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
           <section class="session-grid">
             <article
               v-for="(item, index) in weeklySessions"
-              :key="item.id"
+              :key="item.day"
               :class="{
                 'is-next': nextSessionIndex === index,
                 'is-done': index < doneCount,
@@ -1406,31 +1401,28 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
                 :exercise-name="item.exercise.name"
               />
               <div class="exercise-content">
-                <div class="exercise-meta-top">
-                  <span>
-                    {{ item.exercise.movementLevel
-                    }}<span v-if="item.exercise.movementArea">
-                      · {{ item.exercise.movementArea }}</span
-                    >
-                  </span>
-                  <code>Material: {{ item.exercise.material }}</code>
+                <div v-if="item.category" class="exercise-meta-top">
+                  <span>{{ item.category }}</span>
                 </div>
                 <h3>{{ item.exercise.name }}</h3>
                 <strong class="dose-pill">Dosis: {{ item.dose }}</strong>
-                <p class="cue-highlight">
+                <p v-if="item.tip" class="cue-highlight">
                   <strong>Clave del entrenador:</strong>
-                  {{ item.exercise.cue }}
+                  {{ item.tip }}
                 </p>
-                <ul class="how-list">
-                  <li v-for="step in item.exercise.how" :key="step">
-                    {{ step }}
+                <ul v-if="item.exercise.tips.length" class="how-list">
+                  <li v-for="tip in item.exercise.tips" :key="tip">
+                    {{ tip }}
                   </li>
                 </ul>
-                <div class="progression-row">
-                  <span>
+                <div
+                  v-if="item.exercise.easier || item.exercise.harder"
+                  class="progression-row"
+                >
+                  <span v-if="item.exercise.easier">
                     <strong>Más fácil:</strong> {{ item.exercise.easier }}
                   </span>
-                  <span>
+                  <span v-if="item.exercise.harder">
                     <strong>Más difícil:</strong> {{ item.exercise.harder }}
                   </span>
                 </div>

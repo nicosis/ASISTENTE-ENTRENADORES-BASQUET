@@ -25,7 +25,7 @@ test('preserves phase loads and week ranges for a 42-week catalog', () => {
   const catalog = {
     macrocycles: [{ id: 'plan', ageCategory: 'cadete', totalWeeks: 42 }],
     mesocycles: bounds.map(([start, end], index) => ({ id: `phase${index}`, macrocycleId: 'plan', phaseOrder: index + 1, weekStart: start, weekEnd: end, type: 'training', load: 6 })),
-    mesocycleSessions: [{ id: 'session', mesocycleId: 'phase0' }],
+    planItems: [],
   }
   const result = alignCadeteCatalog(catalog, '2026-08-17')
   assert.deepEqual(result.mesocycles, catalog.mesocycles)

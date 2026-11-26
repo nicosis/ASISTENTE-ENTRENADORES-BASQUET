@@ -1,8 +1,8 @@
-import type { MesocycleRecord, TrainingCatalogTables, TrainingDay } from './training'
+import { planSectionForWeek } from './planSection.ts'
+import { getPlanItems, TRAINING_DAYS, type MesocycleRecord, type TrainingCatalogTables, type TrainingDay } from './training.ts'
 
 const DAY_MS = 86_400_000
 const WEEK_MS = 7 * DAY_MS
-const DAYS: readonly TrainingDay[] = ['dia1', 'dia2', 'dia3']
 
 export interface SeasonSessionRecord {
   seasonId: string
@@ -40,18 +40,17 @@ export function buildSeasonSessions(
     const phase = phaseForWeek(season.macrocycleId, weekNumber, catalog)
     if (phase?.type !== 'training') continue
 
+    // Every day of the week shares the plan session of the week's section; '' while the plan is pending.
+    const section = planSectionForWeek(weekNumber)
+    const sessionId = getPlanItems(phase, section, catalog).length ? `${phase.id}-${section}` : ''
     for (let index = 0; index < season.frequency; index++) {
-      const day = DAYS[index]!
-      const session = catalog.mesocycleSessions.find(
-        (item) => item.mesocycleId === phase.id && item.day === day,
-      )
       rows.push({
         seasonId: season.id,
         sessionNumber: rows.length + 1,
         weekNumber,
-        day,
+        day: TRAINING_DAYS[index]!,
         mesocycleId: phase.id,
-        sessionId: session?.id ?? '',
+        sessionId,
       })
     }
   }
@@ -73,18 +72,16 @@ function phaseForWeek(
 }
 
 /**
- * First exercise of a session: block with the lowest blockOrder, then its item with the lowest itemOrder.
+ * First exercise of a plan session (`${mesocycleId}-${section}`): first item of its first block.
  * Derived from the catalog on demand, so it never goes stale.
  */
 export function firstExerciseIdOf(sessionId: string, catalog: TrainingCatalogTables): string | undefined {
-  const block = catalog.trainingBlocks
-    .filter((item) => item.sessionId === sessionId)
-    .sort((first, second) => first.blockOrder - second.blockOrder)[0]
-  if (!block) return undefined
-  const item = catalog.blockExercises
-    .filter((entry) => entry.blockId === block.id)
-    .sort((first, second) => first.itemOrder - second.itemOrder)[0]
-  return item?.exerciseId
+  for (const phase of catalog.mesocycles) {
+    for (const section of ['A', 'B'] as const) {
+      if (`${phase.id}-${section}` === sessionId) return getPlanItems(phase, section, catalog)[0]?.exerciseId
+    }
+  }
+  return undefined
 }
 
 function mondayOf(isoDate: string): number {

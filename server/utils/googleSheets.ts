@@ -1,26 +1,15 @@
 import { createSign } from 'node:crypto'
-import { sheetDataRange } from './sheetRanges.ts'
+import { sheetDataRange, sheetRangeWithHeader } from './sheetRanges.ts'
 import {
   defaultTrainingCatalog,
-  blockExercises,
-  exercises,
-  homeSessions,
-  mesocycleSessions,
-  mesocycles,
-  macrocycles,
-  trainingBlocks,
-  tests,
   type AgeCategory,
-  type BlockExerciseRecord,
   type ExerciseRecord,
   type Frequency,
-  type HomeSessionRecord,
   type MicrocycleRecord,
-  type MesocycleSessionRecord,
   type PhaseType,
+  type PlanItemRecord,
   type MesocycleRecord,
   type MacrocycleRecord,
-  type TrainingBlockRecord,
   type TestRecord,
   type TrainingCatalogTables,
   type TrainingDay,
@@ -170,12 +159,8 @@ export interface SyncSheetsResult {
 const SHEET_TITLES = {
   macrocycles: 'macrocycles',
   mesocycles: 'mesocycles',
-  mesocycleSessions: 'mesocycle_sessions',
-  trainingBlocks: 'training_blocks',
-  blockExercises: 'block_exercises',
-  blockExerciseDoses: 'block_exercise_doses',
-  exercises: 'exercises',
-  homeSessions: 'home_sessions',
+  plan: 'plan',
+  ejercicios: 'ejercicios',
   tests: 'tests',
   coaches: 'coaches',
   teams: 'teams',
@@ -189,6 +174,28 @@ const SHEET_TITLES = {
 } as const
 
 type SheetKey = keyof typeof SHEET_TITLES
+
+/** Tabs maintained by hand from the master workbook: read with their header row, by column name. */
+const HEADER_KEYED_TITLES: ReadonlySet<string> = new Set([SHEET_TITLES.plan, SHEET_TITLES.ejercicios])
+
+/** Column names of the master workbook tabs, in their sheet order. */
+export const PLAN_HEADERS = [
+  'id', 'mesociclo', 'bloque', 'seccion', 'categoria', 'numero_ejercicio',
+  'ejercicio_id', 'descripcion', 'carga', 'tiempo',
+] as const
+export const EJERCICIOS_HEADERS = [
+  'ejercicio_id', 'nombre', 'tip_01', 'tip_02', 'tip_03', 'progresion_facil', 'progresion_dificil',
+] as const
+
+/** Catalog tabs replaced by `plan` and `ejercicios`; removed when the catalog is replaced. */
+export const OBSOLETE_CATALOG_TITLES: readonly string[] = [
+  'mesocycle_sessions',
+  'training_blocks',
+  'block_exercises',
+  'block_exercise_doses',
+  'exercises',
+  'home_sessions',
+]
 
 function findExistingSheetTitle(
   key: SheetKey,
@@ -257,7 +264,7 @@ export function buildTrainingSheetTables(
   operational?: OperationalTablesPayload,
 ): SheetTableDefinition[] {
   const catalog = operational?.catalog ?? defaultTrainingCatalog
-  const { macrocycles, mesocycles, mesocycleSessions, trainingBlocks, blockExercises, exercises, homeSessions, tests } = catalog
+  const { macrocycles, mesocycles, planItems, exercises, tests } = catalog
   const activeCoaches =
     operational?.coaches !== undefined ? operational.coaches : []
   const activeTeams =
@@ -319,126 +326,35 @@ export function buildTrainingSheetTables(
       rgbColor: { red: 0.06, green: 0.73, blue: 0.51 },
     },
     {
-      title: SHEET_TITLES.mesocycleSessions,
-      headers: [
-        'id',
-        'mesocycle_id',
-        'day',
-        'order',
-        'name',
-        'focus',
-        'total_minutes',
-      ],
-      rows: mesocycleSessions.map((item) => [
+      title: SHEET_TITLES.plan,
+      headers: [...PLAN_HEADERS],
+      rows: planItems.map((item) => [
         item.id,
-        item.mesocycleId,
-        item.day,
-        item.order,
-        item.name,
-        item.focus,
-        item.totalMinutes,
+        item.mesocycleOrder,
+        item.block,
+        item.section,
+        item.category,
+        item.itemNumber,
+        item.exerciseId,
+        item.description,
+        item.load,
+        item.seconds,
       ]),
       rgbColor: { red: 0.96, green: 0.62, blue: 0.04 },
     },
     {
-      title: SHEET_TITLES.trainingBlocks,
-      headers: ['id', 'mesocycle_session_id', 'block_order', 'name', 'minutes', 'format'],
-      rows: trainingBlocks.map((item) => [
-        item.id,
-        item.sessionId,
-        item.blockOrder,
-        item.name,
-        item.minutes,
-        item.format,
-      ]),
-      rgbColor: { red: 0.55, green: 0.36, blue: 0.96 },
-    },
-    {
-      title: SHEET_TITLES.blockExercises,
-      headers: [
-        'id',
-        'block_id',
-        'exercise_id',
-        'item_order',
-      ],
-      rows: blockExercises.map((item) => [
-        item.id,
-        item.blockId,
-        item.exerciseId,
-        item.itemOrder,
-      ]),
-      rgbColor: { red: 0.94, green: 0.27, blue: 0.27 },
-    },
-    {
-      title: SHEET_TITLES.blockExerciseDoses,
-      headers: ['block_exercise_id', 'week', 'dose'],
-      rows: blockExercises.flatMap((item) =>
-        Object.keys(item.weekDoses)
-          .map(Number)
-          .sort((a, b) => a - b)
-          .map((week) => [item.id, week, item.weekDoses[week]]),
-      ),
-      rgbColor: { red: 0.94, green: 0.27, blue: 0.27 },
-    },
-    {
-      title: SHEET_TITLES.exercises,
-      headers: [
-        'id',
-        'name',
-        'movement_level',
-        'movement_area',
-        'material',
-        'how_1',
-        'how_2',
-        'how_3',
-        'cue',
-        'errors',
-        'easier',
-        'harder',
-      ],
+      title: SHEET_TITLES.ejercicios,
+      headers: [...EJERCICIOS_HEADERS],
       rows: exercises.map((item) => [
         item.id,
         item.name,
-        item.movementLevel ?? '',
-        item.movementArea ?? '',
-        item.material,
-        item.how[0] ?? '',
-        item.how[1] ?? '',
-        item.how[2] ?? '',
-        item.cue,
-        item.errors.join(' | '),
+        item.tips[0] ?? '',
+        item.tips[1] ?? '',
+        item.tips[2] ?? '',
         item.easier,
         item.harder,
       ]),
       rgbColor: { red: 0.93, green: 0.28, blue: 0.6 },
-    },
-    {
-      title: SHEET_TITLES.homeSessions,
-      headers: [
-        'id',
-        'macrocycle_id',
-        'code',
-        'name',
-        'minutes',
-        'format',
-        'exercise_id',
-        'dose_holiday_1',
-        'week_numbers_json',
-        'week_doses_json',
-      ],
-      rows: homeSessions.map((item) => [
-        item.id,
-        item.macrocycleId,
-        item.code,
-        item.name,
-        item.minutes,
-        item.format,
-        item.exerciseId,
-        item.doseHoliday1,
-        item.weekNumbers ? JSON.stringify(item.weekNumbers) : '',
-        item.weekDoses ? JSON.stringify(item.weekDoses) : '',
-      ]),
-      rgbColor: { red: 0.02, green: 0.71, blue: 0.83 },
     },
     {
       title: SHEET_TITLES.tests,
@@ -628,12 +544,8 @@ const OPERATIONAL_TABLE_TITLES = new Set([
 const CATALOG_TABLE_TITLES = new Set([
   SHEET_TITLES.macrocycles,
   SHEET_TITLES.mesocycles,
-  SHEET_TITLES.mesocycleSessions,
-  SHEET_TITLES.trainingBlocks,
-  SHEET_TITLES.blockExercises,
-  SHEET_TITLES.blockExerciseDoses,
-  SHEET_TITLES.exercises,
-  SHEET_TITLES.homeSessions,
+  SHEET_TITLES.plan,
+  SHEET_TITLES.ejercicios,
   SHEET_TITLES.tests,
 ])
 
@@ -679,10 +591,6 @@ function normalizeMesocycleId(value: string): string {
   return value
 }
 
-function normalizeTrainingBlockId(value: string): string {
-  return value
-}
-
 function normalizeMicrocycleId(value: string): string {
   const legacyMatch = value.match(/^MIC(\d{4})$/)
   return legacyMatch ? `MIC${legacyMatch[1].padStart(6, '0')}` : value
@@ -708,46 +616,67 @@ function splitPipeList(raw: string): string[] {
     .filter(Boolean)
 }
 
-function warnInvalidWeekCell(column: string, raw: string): void {
-  console.warn(`[sheets-db] Celda ignorada en ${column}: ${raw.slice(0, 80)}`)
-}
+type HeaderRow = Record<string, string>
 
-function parseWeekDoses(raw: string): Record<number, string> | undefined {
-  if (!raw.trim()) return undefined
-  let value: unknown
-  try {
-    value = JSON.parse(raw)
-  } catch {
-    warnInvalidWeekCell('week_doses_json', raw)
-    return undefined
-  }
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    warnInvalidWeekCell('week_doses_json', raw)
-    return undefined
-  }
-  const entries = Object.entries(value).filter(([week, dose]) =>
-    /^\d+$/.test(week) && typeof dose === 'string' && dose.trim().length > 0,
+/** Turns the rows of a tab read from A1 into records keyed by lower-cased header name. */
+export function rowsByHeader(rows: string[][]): HeaderRow[] {
+  const [header = [], ...body] = rows
+  const keys = header.map((cell) => (typeof cell === 'string' ? cell.trim().toLowerCase() : ''))
+  return body.map((row) =>
+    Object.fromEntries(
+      keys.flatMap((key, index) =>
+        key ? [[key, typeof row[index] === 'string' ? row[index].trim() : '']] : [],
+      ),
+    ),
   )
-  return entries.length ? Object.fromEntries(entries.map(([week, dose]) => [Number(week), dose as string])) : undefined
 }
 
-function parseWeekNumbers(raw: string): number[] | undefined {
-  if (!raw.trim()) return undefined
-  let value: unknown
-  try {
-    value = JSON.parse(raw)
-  } catch {
-    warnInvalidWeekCell('week_numbers_json', raw)
-    return undefined
-  }
-  // A single week typed by hand in the sheet (e.g. "19") is read as [19].
-  const list = typeof value === 'number' ? [value] : value
-  if (!Array.isArray(list)) {
-    warnInvalidWeekCell('week_numbers_json', raw)
-    return undefined
-  }
-  const weeks = list.filter((week): week is number => Number.isInteger(week) && week > 0)
-  return weeks.length ? weeks : undefined
+function fieldNumber(record: HeaderRow, key: string, fallback = 0): number {
+  const raw = record[key] ?? ''
+  if (!raw) return fallback
+  const parsed = Number(raw.replace(',', '.'))
+  return Number.isFinite(parsed) ? parsed : fallback
+}
+
+/** Parses the `plan` tab; rows without id, exercise, mesocycle or a valid A/B section are skipped. */
+export function parsePlanRows(rows: string[][]): PlanItemRecord[] {
+  return rowsByHeader(rows).flatMap((record) => {
+    const section = (record.seccion ?? '').toUpperCase()
+    const mesocycleOrder = fieldNumber(record, 'mesociclo')
+    if (!record.id || !record.ejercicio_id || mesocycleOrder < 1 || (section !== 'A' && section !== 'B')) {
+      if (Object.values(record).some(Boolean)) {
+        console.warn(`[sheets-db] Fila de plan ignorada: ${JSON.stringify(record).slice(0, 120)}`)
+      }
+      return []
+    }
+    return [{
+      id: record.id,
+      mesocycleOrder,
+      block: record.bloque ?? '',
+      section,
+      category: record.categoria ?? '',
+      itemNumber: fieldNumber(record, 'numero_ejercicio', 1),
+      exerciseId: record.ejercicio_id,
+      description: record.descripcion ?? '',
+      load: record.carga ?? '',
+      seconds: fieldNumber(record, 'tiempo'),
+    }]
+  })
+}
+
+/** Parses the `ejercicios` tab; rows without ejercicio_id are skipped. */
+export function parseEjerciciosRows(rows: string[][]): ExerciseRecord[] {
+  return rowsByHeader(rows).flatMap((record) =>
+    record.ejercicio_id
+      ? [{
+          id: record.ejercicio_id,
+          name: record.nombre ?? '',
+          tips: [record.tip_01, record.tip_02, record.tip_03].filter((tip): tip is string => Boolean(tip)),
+          easier: record.progresion_facil ?? '',
+          harder: record.progresion_dificil ?? '',
+        }]
+      : [],
+  )
 }
 
 function splitCommaStrings(raw: string): string[] {
@@ -785,13 +714,6 @@ function parseTrainingDay(raw: string): TrainingDay {
     return raw
   }
   return 'dia1'
-}
-
-function parseHomeCode(raw: string): 'A' | 'B' | 'C' {
-  if (raw === 'A' || raw === 'B' || raw === 'C') {
-    return raw
-  }
-  return 'A'
 }
 
 function parsePlayersCell(raw: string, teamOffset = 0): SheetPlayerInput[] {
@@ -851,7 +773,10 @@ async function fetchRowsByTab(
 
   const params = new URLSearchParams()
   for (const range of rangesToRead) {
-    params.append('ranges', sheetDataRange(range.title))
+    params.append(
+      'ranges',
+      HEADER_KEYED_TITLES.has(range.title) ? sheetRangeWithHeader(range.title) : sheetDataRange(range.title),
+    )
   }
 
   const url = `${baseUrl}/values:batchGet?${params.toString()}`
@@ -881,135 +806,40 @@ async function fetchRowsByTab(
 }
 
 function parseCatalogTables(rowsByTab: Map<string, string[][]>): TrainingCatalogTables {
-  const macrocycleRows = rowsByTab.get(SHEET_TITLES.macrocycles) || []
-  const parsedMacrocycles: MacrocycleRecord[] = macrocycleRows.length
-    ? macrocycleRows.map((row) => ({
-        id: normalizeMacrocycleId(cellString(row, 0)),
-        name: cellString(row, 1),
-        ageCategory: parseAgeCategory(cellString(row, 2)),
-        totalWeeks: cellNumber(row, 3, 18),
-      }))
-    : []
+  const macrocycles: MacrocycleRecord[] = (rowsByTab.get(SHEET_TITLES.macrocycles) || []).map((row) => ({
+    id: normalizeMacrocycleId(cellString(row, 0)),
+    name: cellString(row, 1),
+    ageCategory: parseAgeCategory(cellString(row, 2)),
+    totalWeeks: cellNumber(row, 3, 18),
+  }))
 
-  const mesocycleRows = rowsByTab.get(SHEET_TITLES.mesocycles) || []
-  const parsedMesocycles: MesocycleRecord[] = mesocycleRows.length
-    ? mesocycleRows.map((row) => ({
-        id: normalizeMesocycleId(cellString(row, 0)),
-        macrocycleId: normalizeMacrocycleId(cellString(row, 1)),
-        phaseOrder: cellNumber(row, 2, 1),
-        type: parsePhaseType(cellString(row, 3)),
-        name: cellString(row, 4),
-        weekStart: cellNumber(row, 5, 1),
-        weekEnd: cellNumber(row, 6, 1),
-        objective: cellString(row, 7),
-        load: cellNumber(row, 8, 0),
-      }))
-    : []
+  const mesocycles: MesocycleRecord[] = (rowsByTab.get(SHEET_TITLES.mesocycles) || []).map((row) => ({
+    id: normalizeMesocycleId(cellString(row, 0)),
+    macrocycleId: normalizeMacrocycleId(cellString(row, 1)),
+    phaseOrder: cellNumber(row, 2, 1),
+    type: parsePhaseType(cellString(row, 3)),
+    name: cellString(row, 4),
+    weekStart: cellNumber(row, 5, 1),
+    weekEnd: cellNumber(row, 6, 1),
+    objective: cellString(row, 7),
+    load: cellNumber(row, 8, 0),
+  }))
 
-  const mesocycleSessionRows = rowsByTab.get(SHEET_TITLES.mesocycleSessions) || []
-  const parsedMesocycleSessions: MesocycleSessionRecord[] = mesocycleSessionRows.length
-    ? mesocycleSessionRows.map((row) => ({
-        id: cellString(row, 0),
-        mesocycleId: normalizeMesocycleId(cellString(row, 1)),
-        day: parseTrainingDay(cellString(row, 2)),
-        order: cellNumber(row, 3, 1),
-        name: cellString(row, 4),
-        focus: cellString(row, 5),
-        totalMinutes: cellNumber(row, 6, 40),
-      }))
-    : []
-
-  const trainingBlockRows = rowsByTab.get(SHEET_TITLES.trainingBlocks) || []
-  const parsedTrainingBlocks: TrainingBlockRecord[] = trainingBlockRows.length
-    ? trainingBlockRows.map((row) => ({
-        id: normalizeTrainingBlockId(cellString(row, 0)),
-        sessionId: cellString(row, 1),
-        blockOrder: cellNumber(row, 2, 1),
-        name: cellString(row, 3),
-        minutes: cellNumber(row, 4, 8),
-        format: cellString(row, 5),
-      }))
-    : []
-
-  const weekDosesByBlockExerciseId = new Map<string, Record<number, string>>()
-  for (const row of rowsByTab.get(SHEET_TITLES.blockExerciseDoses) || []) {
-    const blockExerciseId = cellString(row, 0)
-    const week = cellNumber(row, 1, 0)
-    const dose = cellString(row, 2)
-    if (!blockExerciseId || week <= 0 || !dose) continue
-    const weekDoses = weekDosesByBlockExerciseId.get(blockExerciseId) ?? {}
-    weekDoses[week] = dose
-    weekDosesByBlockExerciseId.set(blockExerciseId, weekDoses)
-  }
-
-  const blockExerciseRows = rowsByTab.get(SHEET_TITLES.blockExercises) || []
-  const parsedSheetBlockExercises: BlockExerciseRecord[] = blockExerciseRows.length
-    ? blockExerciseRows.map((row) => {
-        const id = cellString(row, 0)
-        return {
-          id,
-          blockId: normalizeTrainingBlockId(cellString(row, 1)),
-          exerciseId: cellString(row, 2),
-          itemOrder: cellNumber(row, 3, 1),
-          weekDoses: weekDosesByBlockExerciseId.get(id) ?? {},
-        }
-      })
-    : []
-  const parsedBlockExercises: BlockExerciseRecord[] = parsedSheetBlockExercises
-
-  const exerciseRows = rowsByTab.get(SHEET_TITLES.exercises) || []
-  const parsedExercises: ExerciseRecord[] = exerciseRows.length
-    ? exerciseRows.map((row) => ({
-        id: cellString(row, 0),
-        name: cellString(row, 1),
-        movementLevel: cellString(row, 2),
-        movementArea: cellString(row, 3),
-        material: cellString(row, 4),
-        how: [cellString(row, 5), cellString(row, 6), cellString(row, 7)].filter(Boolean),
-        cue: cellString(row, 8),
-        errors: splitPipeList(cellString(row, 9)),
-        easier: cellString(row, 10),
-        harder: cellString(row, 11),
-      }))
-    : []
-
-  const homeRows = rowsByTab.get(SHEET_TITLES.homeSessions) || []
-  const parsedHomeSessions: HomeSessionRecord[] = homeRows.length
-    ? homeRows.map((row) => ({
-        id: cellString(row, 0),
-        macrocycleId: normalizeMacrocycleId(cellString(row, 1)),
-        code: parseHomeCode(cellString(row, 2)),
-        name: cellString(row, 3),
-        minutes: cellNumber(row, 4, 20),
-        format: cellString(row, 5),
-        exerciseId: cellString(row, 6),
-        doseHoliday1: cellString(row, 7),
-        weekNumbers: parseWeekNumbers(cellString(row, 8)),
-        weekDoses: parseWeekDoses(cellString(row, 9)),
-      }))
-    : []
-
-  const testRows = rowsByTab.get(SHEET_TITLES.tests) || []
-  const parsedTests: TestRecord[] = testRows.length
-    ? testRows.map((row) => ({
-        id: cellString(row, 0),
-        macrocycleId: normalizeMacrocycleId(cellString(row, 1)),
-        testOrder: cellNumber(row, 2, 1),
-        name: cellString(row, 3),
-        protocol: cellString(row, 4),
-        milestoneWeeks: splitPipeList(cellString(row, 5)),
-      }))
-    : []
+  const tests: TestRecord[] = (rowsByTab.get(SHEET_TITLES.tests) || []).map((row) => ({
+    id: cellString(row, 0),
+    macrocycleId: normalizeMacrocycleId(cellString(row, 1)),
+    testOrder: cellNumber(row, 2, 1),
+    name: cellString(row, 3),
+    protocol: cellString(row, 4),
+    milestoneWeeks: splitPipeList(cellString(row, 5)),
+  }))
 
   return {
-    macrocycles: parsedMacrocycles,
-    mesocycles: parsedMesocycles,
-    mesocycleSessions: parsedMesocycleSessions,
-    trainingBlocks: parsedTrainingBlocks,
-    blockExercises: parsedBlockExercises,
-    exercises: parsedExercises,
-    homeSessions: parsedHomeSessions,
-    tests: parsedTests,
+    macrocycles,
+    mesocycles,
+    planItems: parsePlanRows(rowsByTab.get(SHEET_TITLES.plan) || []),
+    exercises: parseEjerciciosRows(rowsByTab.get(SHEET_TITLES.ejercicios) || []),
+    tests,
   }
 }
 
@@ -1270,6 +1100,12 @@ export async function syncTrainingTablesToGoogleSheets(
           },
         },
       })
+    }
+  }
+  if (catalogOnly) {
+    for (const title of OBSOLETE_CATALOG_TITLES) {
+      const sheetId = existingByTitle.get(title)
+      if (sheetId !== undefined) createRequests.push({ deleteSheet: { sheetId } })
     }
   }
 

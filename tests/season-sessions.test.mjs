@@ -16,7 +16,7 @@ const season = (overrides = {}) => ({
   ...overrides,
 })
 
-test('numbers the first session of the season as week 1, day 1 with its first block exercise', () => {
+test('numbers the first session of the season as week 1, day 1 with its plan session', () => {
   const rows = buildSeasonSessions(season(), 42, catalog)
   assert.deepEqual(rows[0], {
     seasonId: 'TEM-1',
@@ -24,8 +24,22 @@ test('numbers the first session of the season as week 1, day 1 with its first bl
     weekNumber: 1,
     day: 'dia1',
     mesocycleId: 'CAD27-MES01',
-    sessionId: 'CAD27-MES01-D01',
+    sessionId: 'CAD27-MES01-A',
   })
+})
+
+test('every day of a week shares the plan session of the week section', () => {
+  const rows = buildSeasonSessions(season(), 42, catalog)
+  assert.deepEqual([...new Set(rows.filter((row) => row.weekNumber === 1).map((row) => row.sessionId))], ['CAD27-MES01-A'])
+  assert.deepEqual([...new Set(rows.filter((row) => row.weekNumber === 5).map((row) => row.sessionId))], ['CAD27-MES02-B'])
+  assert.deepEqual([...new Set(rows.filter((row) => row.weekNumber === 9).map((row) => row.sessionId))], ['CAD27-MES03-A'])
+})
+
+test('weeks of a mesocycle with a pending plan keep their rows with an empty session id', () => {
+  const rows = buildSeasonSessions(season(), 42, catalog)
+  const week11 = rows.filter((row) => row.weekNumber === 11)
+  assert.equal(week11.length, 3)
+  assert.ok(week11.every((row) => row.mesocycleId === 'CAD27-MES04' && row.sessionId === ''))
 })
 
 test('numbers sessions by frequency per training week', () => {
@@ -45,12 +59,13 @@ test('skips holiday weeks when counting sessions', () => {
   assert.equal(session40.weekNumber, 14)
   assert.equal(session40.day, 'dia1')
   assert.equal(session40.mesocycleId, 'CAD27-MES04')
-  assert.equal(session40.sessionId, 'CAD27-MES04-D01')
+  assert.equal(session40.sessionId, '')
   assert.equal(rows.some((row) => row.weekNumber === 19), false)
 })
 
-test('derives the first exercise of a session from block 1, item 1', () => {
-  assert.equal(firstExerciseIdOf('CAD27-MES04-D01', catalog), 'EX0017')
+test('derives the first exercise of a session from its first block, first item', () => {
+  assert.equal(firstExerciseIdOf('CAD27-MES01-A', catalog), 'EJ-001')
+  assert.equal(firstExerciseIdOf('CAD27-MES04-A', catalog), undefined)
   assert.equal(firstExerciseIdOf('NO-EXISTE', catalog), undefined)
 })
 

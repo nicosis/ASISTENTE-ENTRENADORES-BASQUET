@@ -1,6 +1,5 @@
 import { computed, onMounted, ref } from 'vue'
 import {
-  getHolidayDataStatus,
   type AgeCategory,
   type Frequency,
   type MicrocycleRecord,
@@ -65,8 +64,7 @@ export {
 
 export function useCoachWorkspace() {
   const emptyTrainingCatalog: TrainingCatalogTables = {
-    macrocycles: [], mesocycles: [], mesocycleSessions: [],
-    trainingBlocks: [], blockExercises: [], exercises: [], homeSessions: [], tests: [],
+    macrocycles: [], mesocycles: [], planItems: [], exercises: [], tests: [],
   }
 
   const coaches = ref<CoachProfile[]>([])
@@ -224,7 +222,7 @@ export function useCoachWorkspace() {
   const trainingDataStatus = computed(() =>
     activeSeason.value
       ? currentPhase.value.id && isHolidayWeek.value
-        ? getHolidayDataStatus(activePlan.value.id, catalog.value)
+        ? { available: true }
         : currentPhase.value.id && currentPhase.value.type === 'assessment'
           ? { available: catalog.value.tests.some(item => item.macrocycleId === activePlan.value.id && item.milestoneWeeks.includes(`S${currentWeekNumber.value}`)), message: 'No hay pruebas configuradas para esta semana.' }
         : catalogTrainingDataStatus.value
@@ -258,36 +256,6 @@ export function useCoachWorkspace() {
       ? !isCadeteHoliday.value && currentPhase.value.type !== 'assessment'
       : currentPhase.value.type === 'training',
   )
-  const holidayHomeSessions = computed(() => {
-    const matching = catalog.value.homeSessions.filter(item =>
-      item.macrocycleId === activeSeason.value?.macrocycleId &&
-      (!item.weekNumbers?.length || item.weekNumbers.includes(currentWeekNumber.value)),
-    )
-    const groups = new Map<string, {
-      id: string
-      name: string
-      minutes: number
-      format: string
-      items: Array<{ id: string; name: string; dose: string; cue: string }>
-    }>()
-    for (const item of matching) {
-      const groupId = `${item.macrocycleId}:${item.code}:${item.name}`
-      let group = groups.get(groupId)
-      if (!group) {
-        group = { id: groupId, name: item.name, minutes: item.minutes, format: item.format, items: [] }
-        groups.set(groupId, group)
-      }
-      const exercise = catalog.value.exercises.find(exercise => exercise.id === item.exerciseId)
-      if (!exercise) continue
-      group.items.push({
-        id: item.id,
-        name: exercise.name,
-        dose: item.weekDoses?.[currentWeekNumber.value] || item.doseHoliday1,
-        cue: exercise.cue,
-      })
-    }
-    return [...groups.values()]
-  })
   /** Season test battery grouped by the milestone weeks where each test is run (e.g. S1, S21, S42). */
   const seasonAssessments = computed(() => {
     const tests = catalog.value.tests
@@ -971,7 +939,6 @@ export function useCoachWorkspace() {
     isCadeteHoliday,
     isHolidayWeek,
     isTrainingWeek,
-    holidayHomeSessions,
     seasonAssessments,
     canGoToPreviousWeek,
     canGoToNextWeek,

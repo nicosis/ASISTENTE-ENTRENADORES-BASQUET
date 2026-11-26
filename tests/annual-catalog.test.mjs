@@ -9,43 +9,35 @@ import { buildTrainingSheetTables } from '../server/utils/googleSheets.ts'
 
 const catalog = JSON.parse(await readFile(new URL('../odd/plan-data/catalog.json', import.meta.url), 'utf8'))
 
-test('builds a complete Sheets snapshot from the 42-week PDF catalog', () => {
+test('builds a complete Sheets snapshot from the 42-week catalog and the master plan', () => {
   const tables = buildTrainingSheetTables({ catalog, includeCatalog: true })
   const tableByName = new Map(tables.map(table => [table.title, table]))
-  assert.equal(tables.length, 18)
+  assert.equal(tables.length, 14)
   for (const phase of catalog.mesocycles) {
     assert.deepEqual(Object.keys(phase).sort(), ['id', 'load', 'macrocycleId', 'name', 'objective', 'phaseOrder', 'type', 'weekEnd', 'weekStart'])
   }
-  const expectedDoseRows = catalog.blockExercises.reduce((total, item) => total + Object.keys(item.weekDoses).length, 0)
-  assert.deepEqual(tableByName.get('block_exercise_doses').headers, ['block_exercise_id', 'week', 'dose'])
-  assert.equal(tableByName.get('block_exercise_doses').rows.length, expectedDoseRows)
-  assert.deepEqual(tableByName.get('block_exercises').headers, ['id', 'block_id', 'exercise_id', 'item_order'])
   assert.deepEqual(tableByName.get('team_coaches').headers, ['id', 'team_id', 'coach_id', 'role'])
   assert.equal(tableByName.get('team_coaches').rows.length, 0)
   assert.equal(tableByName.get('macrocycles').rows.length, 1)
   assert.equal(tableByName.get('mesocycles').rows.length, 11)
-  assert.equal(tableByName.get('mesocycle_sessions').rows.length, 30)
-  assert.equal(tableByName.get('training_blocks').rows.length, 120)
-  assert.equal(tableByName.get('block_exercises').rows.length, 300)
-  assert.equal(tableByName.get('exercises').rows.length, 68)
-  assert.equal(tableByName.get('home_sessions').rows.length, 34)
+  assert.equal(tableByName.get('plan').rows.length, 132)
+  assert.equal(tableByName.get('ejercicios').rows.length, 146)
   assert.equal(tableByName.get('tests').rows.length, 7)
+  for (const title of ['mesocycle_sessions', 'training_blocks', 'block_exercises', 'block_exercise_doses', 'exercises', 'home_sessions']) {
+    assert.equal(tableByName.has(title), false, `${title} is no longer written`)
+  }
   for (const table of tables) {
     assert.ok(table.rows.every(row => row.length === table.headers.length), `${table.title} row width`)
   }
 })
 
-test('serializes week-specific and holiday-week doses as Sheets JSON columns', () => {
-  const tables = new Map(buildTrainingSheetTables({ catalog, includeCatalog: true }).map(table => [table.title, table]))
-  const blockExercises = tables.get('block_exercises')
-  const blockExerciseDoses = tables.get('block_exercise_doses')
-  const firstExerciseDoses = blockExerciseDoses.rows.filter(row => row[0] === blockExercises.rows[0][0])
-  assert.deepEqual(firstExerciseDoses.slice(0, 3).map(row => row[1]), [1, 2, 3])
-  assert.equal(firstExerciseDoses[0][2], 'World\'s greatest stretch · 3 por lado')
-  const home = tables.get('home_sessions')
-  assert.equal(home.headers.at(-2), 'week_numbers_json')
-  assert.deepEqual(JSON.parse(home.rows[0].at(-2)), [19, 20])
-  assert.deepEqual(JSON.parse(home.rows[0].at(-1)), { 19: '10 por pierna · sin peso', 20: '10 por pierna · sin peso' })
+test('the catalog only has plan rows for the confirmed mesocycles 1-3', () => {
+  assert.deepEqual([...new Set(catalog.planItems.map(item => item.mesocycleOrder))].sort(), [1, 2, 3])
+  for (const order of [1, 2, 3]) {
+    for (const section of ['A', 'B']) {
+      assert.equal(catalog.planItems.filter(item => item.mesocycleOrder === order && item.section === section).length, 22)
+    }
+  }
 })
 
 test('keeps the assessment phase separate from training and holidays', () => {

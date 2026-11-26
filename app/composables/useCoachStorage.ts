@@ -1,7 +1,7 @@
 import {
   type AgeCategory,
   type HydratedSessionBlock,
-  type MesocycleSessionRecord,
+  type PlanSessionRecord,
   type MesocycleRecord,
   type MacrocycleRecord,
   type TrainingDay,
@@ -78,7 +78,7 @@ export interface GeneratedSessionResponse {
   weekInPhase: number;
   loadIndex: number;
   isDeload: boolean;
-  session: MesocycleSessionRecord;
+  session: PlanSessionRecord;
   objective: string;
   duration: number;
   rationale: string;

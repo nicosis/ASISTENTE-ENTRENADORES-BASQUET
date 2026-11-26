@@ -1,7 +1,8 @@
 import { readFile, writeFile } from 'node:fs/promises'
+import { parseCsv } from './csv.mjs'
+import { parseEjerciciosRows, parsePlanRows } from '../../server/utils/googleSheets.ts'
 
 const sessions = JSON.parse(await readFile(new URL('./sessions.json', import.meta.url), 'utf8'))
-const exerciseSource = JSON.parse(await readFile(new URL('./exercises.json', import.meta.url), 'utf8'))
 const macrocycleId = 'CAD27'
 const pad2 = value => String(value).padStart(2, '0')
 
@@ -20,24 +21,6 @@ const phaseDefinitions = [
 ]
 
 const phaseId = phase => `${macrocycleId}-MES${pad2(phase.order)}`
-const exerciseItems = exerciseSource.exercises
-  .slice()
-  .sort((a, b) => a.page - b.page || a.name.localeCompare(b.name, 'es'))
-const exercises = exerciseItems.map((item, index) => ({
-  id: item.id,
-  name: item.name,
-  movementLevel: item.level,
-  movementArea: item.movement_area,
-  material: item.material,
-  how: item.instructions,
-  cue: item.cue,
-  errors: item.errors ? item.errors.split(' · ').filter(Boolean) : [],
-  easier: item.easier,
-  harder: item.harder,
-}))
-if (exercises.some(item => !/^EX\d{4}$/.test(item.id))) throw new Error('exercises.json: every exercise needs a persistent id like EX0001.')
-const exerciseIdByName = new Map(exercises.map(item => [item.name, item.id]))
-const phaseByName = new Map(phaseDefinitions.map((phase, index) => [phase.name, { ...phase, order: index + 1 }]))
 const macrocycles = [{ id: macrocycleId, name: 'Plan anual cadete · 42 semanas', ageCategory: 'cadete', totalWeeks: 42 }]
 const mesocycles = phaseDefinitions.map((phase, index) => {
   const [start, end] = phase.range
@@ -50,72 +33,10 @@ const mesocycles = phaseDefinitions.map((phase, index) => {
     weekStart: start, weekEnd: end, objective: phase.objective, load,
   }
 })
-const mesocycleSessions = []
-const trainingBlocks = []
-const blockExercises = []
 
-for (const source of sessions.trainingSessions) {
-  const phase = phaseByName.get(source.phase)
-  if (!phase) throw new Error(`Unknown training phase: ${source.phase}`)
-  const [weekStart, weekEnd] = source.weekRange.match(/\d+/g).map(Number)
-  const phaseKey = phaseId(phase)
-  const dayNumber = { Lunes: 1, Miércoles: 2, Viernes: 3 }[source.day]
-  if (!dayNumber) throw new Error(`Unknown training day: ${source.day}`)
-  const sessionId = `${phaseKey}-D${pad2(dayNumber)}`
-  mesocycleSessions.push({
-    id: sessionId, mesocycleId: phaseKey, day: `dia${dayNumber}`,
-    order: dayNumber, name: `Día ${dayNumber}`, focus: phase.name,
-    totalMinutes: source.blocks.reduce((total, block) => total + block.minutes, 0),
-  })
-  for (const sourceBlock of source.blocks) {
-    const blockId = `${sessionId}-B${pad2(sourceBlock.order)}`
-    trainingBlocks.push({ id: blockId, sessionId, blockOrder: sourceBlock.order, name: sourceBlock.name, minutes: sourceBlock.minutes, format: sourceBlock.formatSourceText || sourceBlock.sourceText })
-    for (const [itemIndex, item] of sourceBlock.items.entries()) {
-      const exerciseId = exerciseIdByName.get(item.exerciseKey)
-      if (!exerciseId) throw new Error(`Exercise fiche not found for session item: ${item.exerciseKey}`)
-      const weeklyDoses = {}
-      for (let week = weekStart; week <= weekEnd; week += 1) {
-        const prescribed = item.weekDoses.find(dose => Number(dose.week.match(/\d+/)?.[0]) === week)?.doseSourceText
-        const dose = prescribed || item.fixedDoseSourceText
-        if (typeof dose !== 'string' || !dose.trim()) throw new Error(`Missing dose for ${item.exerciseKey} in S${week}`)
-        weeklyDoses[week] = dose
-      }
-      blockExercises.push({
-        id: `${blockId}-E${String(itemIndex + 1).padStart(2, '0')}`,
-        blockId, exerciseId, itemOrder: itemIndex + 1,
-        weekDoses: weeklyDoses,
-      })
-    }
-  }
-}
-
-const homeSessions = []
-for (const [planIndex, plan] of sessions.homeSessions.entries()) {
-  const weekNumbers = plan.weeks.match(/\d+/g).map(Number)
-  const initialWeek = weekNumbers[0]
-  for (const home of plan.sessions) {
-    const id = `${macrocycleId}-H${pad2(planIndex + 1)}-${home.code}`
-    const format = `${home.titleSourceText}\n${home.formatSourceText}\n${plan.weekSequence}`
-    for (const [itemIndex, item] of home.items.entries()) {
-      const exerciseId = exerciseIdByName.get(item.exerciseKey)
-      if (!exerciseId) throw new Error(`Exercise fiche not found for home item: ${item.exerciseKey}`)
-      const weeklyDoses = {}
-      for (const week of weekNumbers) {
-        const prescribed = item.weekDoses.find(dose => Number(dose.week.match(/\d+/)?.[0]) === week)?.doseSourceText
-        const dose = prescribed || item.fixedDoseSourceText
-        if (typeof dose !== 'string' || !dose.trim()) throw new Error(`Missing home dose for ${item.exerciseKey} in S${week}`)
-        weeklyDoses[week] = dose
-      }
-      homeSessions.push({
-        id: `${id}-E${String(itemIndex + 1).padStart(2, '0')}`,
-        macrocycleId, code: home.code, name: `${plan.name} · Sesión ${home.code}`,
-        minutes: home.durationMinutes, format, exerciseId,
-        doseHoliday1: weeklyDoses[initialWeek],
-        weekNumbers, weekDoses: weeklyDoses,
-      })
-    }
-  }
-}
+// Plan and exercises come from the master workbook, exported tab by tab as CSV.
+const planItems = parsePlanRows(parseCsv(await readFile(new URL('./master/plan.csv', import.meta.url), 'utf8')))
+const exercises = parseEjerciciosRows(parseCsv(await readFile(new URL('./master/ejercicios.csv', import.meta.url), 'utf8')))
 
 const tests = sessions.combineProtocol.tests.map(test => ({
   id: `${macrocycleId}-T${String(test.order).padStart(2, '0')}`,
@@ -123,11 +44,16 @@ const tests = sessions.combineProtocol.tests.map(test => ({
   milestoneWeeks: ['S1', 'S21', 'S42'],
 }))
 
-const catalog = { macrocycles, mesocycles, mesocycleSessions, trainingBlocks, blockExercises, exercises, homeSessions, tests }
+const catalog = { macrocycles, mesocycles, planItems, exercises, tests }
 const knownExercises = new Set(exercises.map(item => item.id))
-const referencedExercises = [...blockExercises, ...homeSessions].every(item => knownExercises.has(item.exerciseId))
+const unknownExercises = [...new Set(planItems.map(item => item.exerciseId).filter(id => !knownExercises.has(id)))]
+const knownPhases = new Set(mesocycles.map(item => item.phaseOrder))
+const unknownPhases = [...new Set(planItems.map(item => item.mesocycleOrder).filter(order => !knownPhases.has(order)))]
 if (mesocycles.length !== 11 || mesocycles[0].weekStart !== 1 || mesocycles.at(-1).weekEnd !== 42) throw new Error('Annual phases do not cover the 42-week model.')
-if (mesocycleSessions.length !== 30 || tests.length !== 7 || homeSessions.length !== 34 || !referencedExercises) throw new Error('Catalog coverage or references are incomplete.')
+if (tests.length !== 7) throw new Error('The combine protocol must have 7 tests.')
+if (unknownExercises.length) throw new Error(`plan.csv references unknown exercises: ${unknownExercises.join(', ')}`)
+if (unknownPhases.length) throw new Error(`plan.csv references unknown mesocycles: ${unknownPhases.join(', ')}`)
 
 await writeFile(new URL('./catalog.json', import.meta.url), `${JSON.stringify(catalog, null, 2)}\n`, 'utf8')
-console.log(JSON.stringify({ macrocycles: macrocycles.length, phases: mesocycles.length, trainingSessions: mesocycleSessions.length, blocks: trainingBlocks.length, blockExercises: blockExercises.length, exercises: exercises.length, homeExercises: homeSessions.length, tests: tests.length }, null, 2))
+const plannedPhases = [...new Set(planItems.map(item => item.mesocycleOrder))].sort((a, b) => a - b)
+console.log(JSON.stringify({ macrocycles: macrocycles.length, phases: mesocycles.length, plannedPhases, planItems: planItems.length, exercises: exercises.length, tests: tests.length }, null, 2))

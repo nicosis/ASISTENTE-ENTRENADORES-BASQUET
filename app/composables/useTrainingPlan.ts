@@ -118,9 +118,10 @@ export function useTrainingPlan(
   const currentPhase = computed(() => currentWeekContext.value.phase)
 
   const weeklySessions = computed(() =>
-    currentPhase.value.id && currentPhase.value.type === 'training'
+    currentPhase.value.id && currentPhase.value.type === 'training' && trainingDataStatus.value.available
       ? getWeeklySessionsForMesocycle(
-          currentPhase.value.id,
+          currentPhase.value,
+          currentWeekContext.value.weekNumber,
           config.value.frequency,
           catalog.value,
         )
