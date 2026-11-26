@@ -1,11 +1,27 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { fileURLToPath } from 'node:url'
 import { buildSeasonSessions, firstExerciseIdOf } from '../app/shared/seasonSessions.ts'
 
-const catalog = JSON.parse(readFileSync(fileURLToPath(new URL('../odd/plan-data/catalog.json', import.meta.url)), 'utf8'))
-const macrocycleId = catalog.macrocycles[0].id
+// Same phase ranges as the 42-week cadete plan; plan rows only for mesocycles 1-3.
+const macrocycleId = 'CAD27'
+const phaseRanges = [[1, 3], [4, 6], [7, 10], [11, 14], [15, 20], [21, 24], [25, 28], [29, 33], [34, 37], [38, 41], [42, 42]]
+const planItem = (mesocycleOrder, section, block, itemNumber, exerciseId) => ({
+  id: `M0${mesocycleOrder}-${block}-${section}-00${itemNumber}`, mesocycleOrder, block, section,
+  category: '', itemNumber, exerciseId, description: '', load: 'X8', seconds: 30,
+})
+const catalog = {
+  macrocycles: [{ id: macrocycleId, name: 'Plan', ageCategory: 'cadete', totalWeeks: 42 }],
+  mesocycles: phaseRanges.map(([weekStart, weekEnd], index) => ({
+    id: `${macrocycleId}-MES${String(index + 1).padStart(2, '0')}`, macrocycleId, phaseOrder: index + 1,
+    type: index === 10 ? 'assessment' : 'training', name: `Fase ${index + 1}`, weekStart, weekEnd, objective: '', load: 5,
+  })),
+  planItems: [1, 2, 3].flatMap((order) => ['A', 'B'].flatMap((section) => [
+    planItem(order, section, 'Fuerte', 1, `EJ-${order}${section}2`),
+    planItem(order, section, 'Activa', 1, `EJ-${order}${section}1`),
+  ])),
+  exercises: [],
+  tests: [],
+}
 
 const season = (overrides = {}) => ({
   id: 'TEM-1',
@@ -64,7 +80,7 @@ test('skips holiday weeks when counting sessions', () => {
 })
 
 test('derives the first exercise of a session from its first block, first item', () => {
-  assert.equal(firstExerciseIdOf('CAD27-MES01-A', catalog), 'EJ-001')
+  assert.equal(firstExerciseIdOf('CAD27-MES01-A', catalog), 'EJ-1A1')
   assert.equal(firstExerciseIdOf('CAD27-MES04-A', catalog), undefined)
   assert.equal(firstExerciseIdOf('NO-EXISTE', catalog), undefined)
 })

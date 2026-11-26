@@ -1,7 +1,6 @@
 import { createSign } from 'node:crypto'
 import { sheetDataRange, sheetRangeWithHeader } from './sheetRanges.ts'
 import {
-  defaultTrainingCatalog,
   type AgeCategory,
   type ExerciseRecord,
   type Frequency,
@@ -88,8 +87,6 @@ export interface OperationalTablesPayload {
   reviews?: SheetWeeklyReviewInput[]
   microcycles?: SheetMicrocycleInput[]
   seasonSessions?: SheetSeasonSessionInput[]
-  includeCatalog?: boolean
-  catalog?: TrainingCatalogTables
 }
 
 export interface SheetsDatabaseSnapshot {
@@ -178,24 +175,6 @@ type SheetKey = keyof typeof SHEET_TITLES
 /** Tabs maintained by hand from the master workbook: read with their header row, by column name. */
 const HEADER_KEYED_TITLES: ReadonlySet<string> = new Set([SHEET_TITLES.plan, SHEET_TITLES.ejercicios])
 
-/** Column names of the master workbook tabs, in their sheet order. */
-export const PLAN_HEADERS = [
-  'id', 'mesociclo', 'bloque', 'seccion', 'categoria', 'numero_ejercicio',
-  'ejercicio_id', 'descripcion', 'carga', 'tiempo',
-] as const
-export const EJERCICIOS_HEADERS = [
-  'ejercicio_id', 'nombre', 'tip_01', 'tip_02', 'tip_03', 'progresion_facil', 'progresion_dificil',
-] as const
-
-/** Catalog tabs replaced by `plan` and `ejercicios`; removed when the catalog is replaced. */
-export const OBSOLETE_CATALOG_TITLES: readonly string[] = [
-  'mesocycle_sessions',
-  'training_blocks',
-  'block_exercises',
-  'block_exercise_doses',
-  'exercises',
-  'home_sessions',
-]
 
 function findExistingSheetTitle(
   key: SheetKey,
@@ -260,11 +239,10 @@ export async function getGoogleAccessToken(
   return data.access_token
 }
 
-export function buildTrainingSheetTables(
+/** Sheet tables written by the app. The catalog tabs are edited in Google Sheets and never written here. */
+export function buildOperationalSheetTables(
   operational?: OperationalTablesPayload,
 ): SheetTableDefinition[] {
-  const catalog = operational?.catalog ?? defaultTrainingCatalog
-  const { macrocycles, mesocycles, planItems, exercises, tests } = catalog
   const activeCoaches =
     operational?.coaches !== undefined ? operational.coaches : []
   const activeTeams =
@@ -283,99 +261,6 @@ export function buildTrainingSheetTables(
     operational?.seasonSessions !== undefined ? operational.seasonSessions : []
 
   return [
-    {
-      title: SHEET_TITLES.macrocycles,
-      headers: [
-        'id',
-        'name',
-        'age_category',
-        'total_weeks',
-      ],
-      rows: macrocycles.map((item) => [
-        item.id,
-        item.name,
-        item.ageCategory,
-        item.totalWeeks,
-      ]),
-      rgbColor: { red: 0.23, green: 0.51, blue: 0.96 },
-    },
-    {
-      title: SHEET_TITLES.mesocycles,
-      headers: [
-        'id',
-        'macrocycle_id',
-        'phase_order',
-        'type',
-        'name',
-        'week_start',
-        'week_end',
-        'objective',
-        'load',
-      ],
-      rows: mesocycles.map((item) => [
-        item.id,
-        item.macrocycleId,
-        item.phaseOrder,
-        item.type,
-        item.name,
-        item.weekStart,
-        item.weekEnd,
-        item.objective,
-        item.load,
-      ]),
-      rgbColor: { red: 0.06, green: 0.73, blue: 0.51 },
-    },
-    {
-      title: SHEET_TITLES.plan,
-      headers: [...PLAN_HEADERS],
-      rows: planItems.map((item) => [
-        item.id,
-        item.mesocycleOrder,
-        item.block,
-        item.section,
-        item.category,
-        item.itemNumber,
-        item.exerciseId,
-        item.description,
-        item.load,
-        item.seconds,
-      ]),
-      rgbColor: { red: 0.96, green: 0.62, blue: 0.04 },
-    },
-    {
-      title: SHEET_TITLES.ejercicios,
-      headers: [...EJERCICIOS_HEADERS],
-      rows: exercises.map((item) => [
-        item.id,
-        item.name,
-        item.tips[0] ?? '',
-        item.tips[1] ?? '',
-        item.tips[2] ?? '',
-        item.easier,
-        item.harder,
-      ]),
-      rgbColor: { red: 0.93, green: 0.28, blue: 0.6 },
-    },
-    {
-      title: SHEET_TITLES.tests,
-      headers: [
-        'id',
-        'macrocycle_id',
-        'test_order',
-        'name',
-        'protocol',
-        'milestone_weeks',
-      ],
-      rows: tests.map((item) => [
-        item.id,
-        item.macrocycleId,
-        item.testOrder,
-        item.name,
-        item.protocol,
-        item.milestoneWeeks.join(' | '),
-      ]),
-      rgbColor: { red: 0.39, green: 0.45, blue: 0.55 },
-    },
     {
       title: SHEET_TITLES.coaches,
       headers: ['id', 'name', 'role'],
@@ -529,25 +414,14 @@ const OPERATIONAL_KEY_TITLES: ReadonlyArray<readonly [keyof OperationalTablesPay
   ['seasonSessions', SHEET_TITLES.seasonSessions],
 ]
 
-const OPERATIONAL_TABLE_TITLES = new Set([
-  SHEET_TITLES.coaches,
-  SHEET_TITLES.teams,
-  SHEET_TITLES.teamCoaches,
-  SHEET_TITLES.players,
-  SHEET_TITLES.teamPlayers,
-  SHEET_TITLES.seasons,
-  SHEET_TITLES.weeklyReviews,
-  SHEET_TITLES.microcycles,
-  SHEET_TITLES.seasonSessions,
-])
-
-const CATALOG_TABLE_TITLES = new Set([
-  SHEET_TITLES.macrocycles,
-  SHEET_TITLES.mesocycles,
-  SHEET_TITLES.plan,
-  SHEET_TITLES.ejercicios,
-  SHEET_TITLES.tests,
-])
+/** Rejects payloads that try to write the catalog: it is edited only in Google Sheets. */
+function assertOperationalOnly(payload: unknown): void {
+  if (!payload || typeof payload !== 'object') return
+  const record = payload as Record<string, unknown>
+  if (record.catalog !== undefined || record.includeCatalog === true) {
+    throw new Error('El catálogo no se escribe desde la aplicación: se edita directamente en Google Sheets.')
+  }
+}
 
 interface CachedDatabaseEntry {
   expiresAt: number
@@ -1014,8 +888,8 @@ export async function readDatabaseFromGoogleSheets(
 export async function syncTrainingTablesToGoogleSheets(
   credentials: GoogleSheetsCredentials,
   operational?: OperationalTablesPayload,
-  options?: { replaceCatalog?: boolean },
 ): Promise<SyncSheetsResult> {
+  assertOperationalOnly(operational)
   const token = await getGoogleAccessToken(credentials)
   const baseUrl = `https://sheets.googleapis.com/v4/spreadsheets/${credentials.spreadsheetId}`
   const authHeaders = {
@@ -1032,44 +906,12 @@ export async function syncTrainingTablesToGoogleSheets(
     )
   }
 
-  const includeCatalog =
-    operational?.includeCatalog ??
-    !(
-      operational?.coaches ||
-      operational?.teams ||
-      operational?.teamCoaches ||
-      operational?.players ||
-      operational?.teamPlayers ||
-      operational?.seasons ||
-      operational?.reviews ||
-      operational?.microcycles ||
-      operational?.seasonSessions
-    )
-  if (includeCatalog && !operational?.catalog) {
-    throw new Error('Para reemplazar el catálogo hay que enviar una instantánea completa del catálogo.')
-  }
-  if (includeCatalog && !options?.replaceCatalog) {
-    throw new Error('La sustitución del catálogo solo se permite desde la herramienta de mantenimiento local.')
-  }
-  if (operational?.catalog && !includeCatalog) {
-    throw new Error('El catálogo solo puede reemplazarse con includeCatalog=true.')
-  }
-  if (operational?.catalog && [
-    operational.coaches, operational.teams, operational.teamCoaches, operational.players, operational.teamPlayers,
-    operational.seasons, operational.reviews, operational.microcycles, operational.seasonSessions,
-  ].some(value => value !== undefined)) {
-    throw new Error('La sustitución del catálogo debe ejecutarse separada de las tablas operativas.')
-  }
-  const catalogOnly = includeCatalog && operational?.catalog !== undefined && options?.replaceCatalog === true
   const suppliedOperationalTitles = new Set(
     OPERATIONAL_KEY_TITLES
       .filter(([key]) => operational?.[key] !== undefined)
       .map(([, title]) => title),
   )
-  const selectedTableTitles = catalogOnly
-    ? CATALOG_TABLE_TITLES
-    : new Set([...OPERATIONAL_TABLE_TITLES].filter((title) => suppliedOperationalTitles.has(title)))
-  const allTables = buildTrainingSheetTables(operational).filter(table => selectedTableTitles.has(table.title))
+  const allTables = buildOperationalSheetTables(operational).filter(table => suppliedOperationalTitles.has(table.title))
 
   const existingByTitle = new Map<string, number>()
   for (const sheet of metadata.sheets || []) {
@@ -1100,12 +942,6 @@ export async function syncTrainingTablesToGoogleSheets(
           },
         },
       })
-    }
-  }
-  if (catalogOnly) {
-    for (const title of OBSOLETE_CATALOG_TITLES) {
-      const sheetId = existingByTitle.get(title)
-      if (sheetId !== undefined) createRequests.push({ deleteSheet: { sheetId } })
     }
   }
 
@@ -1252,7 +1088,7 @@ export async function syncTrainingTablesToGoogleSheets(
   }
 
   const defaultTitle = ['Hoja 1', 'Sheet1'].find((title) => sheetIdsByTitle.has(title))
-  const defaultSheetId = catalogOnly || !defaultTitle ? undefined : sheetIdsByTitle.get(defaultTitle)
+  const defaultSheetId = !defaultTitle ? undefined : sheetIdsByTitle.get(defaultTitle)
   if (
     typeof defaultSheetId === 'number' &&
     defaultTitle &&

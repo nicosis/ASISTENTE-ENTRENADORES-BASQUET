@@ -1,19 +1,9 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { fileURLToPath } from 'node:url'
-import { parseCsv } from '../odd/plan-data/csv.mjs'
-import {
-  buildTrainingSheetTables,
-  EJERCICIOS_HEADERS,
-  OBSOLETE_CATALOG_TITLES,
-  PLAN_HEADERS,
-  parseEjerciciosRows,
-  parsePlanRows,
-} from '../server/utils/googleSheets.ts'
+import { parseEjerciciosRows, parsePlanRows, rowsByHeader } from '../server/utils/googleSheets.ts'
 
-const masterCsv = (name) =>
-  parseCsv(readFileSync(fileURLToPath(new URL(`../odd/plan-data/master/${name}.csv`, import.meta.url)), 'utf8'))
+const PLAN_HEADERS = ['id', 'mesociclo', 'bloque', 'seccion', 'categoria', 'numero_ejercicio', 'ejercicio_id', 'descripcion', 'carga', 'tiempo']
+const EJERCICIOS_HEADERS = ['ejercicio_id', 'nombre', 'tip_01', 'tip_02', 'tip_03', 'progresion_facil', 'progresion_dificil']
 
 test('plan rows are read by column name, whatever the column order', () => {
   const rows = [
@@ -58,33 +48,7 @@ test('ejercicios rows keep only the master columns, with empty tips dropped', ()
   }])
 })
 
-test('the master CSV exports parse completely and reference known exercises', () => {
-  const planItems = parsePlanRows(masterCsv('plan'))
-  const exercises = parseEjerciciosRows(masterCsv('ejercicios'))
-  assert.equal(planItems.length, 132)
-  assert.equal(exercises.length, 146)
-  assert.deepEqual([...new Set(planItems.map((item) => item.mesocycleOrder))].sort(), [1, 2, 3])
-  const known = new Set(exercises.map((item) => item.id))
-  assert.ok(planItems.every((item) => known.has(item.exerciseId)))
-})
-
-test('plan and ejercicios are written with the master headers and round-trip', () => {
-  const planItems = parsePlanRows(masterCsv('plan'))
-  const exercises = parseEjerciciosRows(masterCsv('ejercicios'))
-  const catalog = { macrocycles: [], mesocycles: [], planItems, exercises, tests: [] }
-  const tables = buildTrainingSheetTables({ catalog })
-  const plan = tables.find((table) => table.title === 'plan')
-  const ejercicios = tables.find((table) => table.title === 'ejercicios')
-  assert.deepEqual(plan.headers, [...PLAN_HEADERS])
-  assert.deepEqual(ejercicios.headers, [...EJERCICIOS_HEADERS])
-  const asStrings = (table) => [table.headers, ...table.rows.map((row) => row.map(String))]
-  assert.deepEqual(parsePlanRows(asStrings(plan)), planItems)
-  assert.deepEqual(parseEjerciciosRows(asStrings(ejercicios)), exercises)
-  for (const title of OBSOLETE_CATALOG_TITLES) {
-    assert.ok(!tables.some((table) => table.title === title), `${title} must not be written`)
-  }
-})
-
-test('csv parser handles quoted commas, quotes and line breaks', () => {
-  assert.deepEqual(parseCsv('﻿a,b\r\n"x, y","say ""hi""\nnext"\n\n'), [['a', 'b'], ['x, y', 'say "hi"\nnext']])
+test('header names are matched case-insensitively and ignore blank header cells', () => {
+  assert.deepEqual(rowsByHeader([[' Nombre ', '', 'TIP_01'], ['Gato', 'x', ' lento ']]), [{ nombre: 'Gato', tip_01: 'lento' }])
+  assert.deepEqual(rowsByHeader([]), [])
 })

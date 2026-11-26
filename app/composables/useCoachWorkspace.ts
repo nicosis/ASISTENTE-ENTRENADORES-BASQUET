@@ -342,7 +342,6 @@ export function useCoachWorkspace() {
       reviews: reviews.value.map((item) => ({ ...item })),
       microcycles: microcycles.value.map((item) => ({ ...item })),
       seasonSessions: seasonSessions.value.map((item) => ({ ...item })),
-      includeCatalog: false,
     }
     await syncQueue.enqueue(async ({ isLatest }) => {
       try {

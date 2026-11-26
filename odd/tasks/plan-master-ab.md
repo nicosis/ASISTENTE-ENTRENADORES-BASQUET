@@ -8,12 +8,14 @@ Branch: feat/plan-master-ab. Delivery strategy: ask-on-risk. Test runner: node -
 - S4: `ejercicios` keeps only master's columns. User: "en la tabla ejercicios, con las columnas actuales lo tenemos no hacen falta mas". Columns: ejercicio_id, nombre, tip_01, tip_02, tip_03, progresion_facil, progresion_dificil.
 - S5: Mesocycle durations stay as in the current `mesocycles` table. User: "la duracion de los mesociclos es la correcta que tenemos actualmente en la bbss de la tabla mesocycles".
 - S6: Only mesocycles 1-3 are confirmed; the rest arrive later. User: "solo tengo los 3 primeros mesociclos, el resto esta en camino". Agreed handling: a week whose mesocycle has no `plan` rows shows "plan pending" instead of an error; adding rows in Sheets needs no code change.
+- S7: Google Sheets is the only copy of the catalog. User: "porque tenemos este odd\plan-data\catalog.json? la unica fuente dela verdad no es el sheets?" and "Sí, sacalos". The repository keeps no catalog data or importer; the app never writes catalog tabs.
 
 ## Tasks
 - T1 (S3): pure function for the A/B section with tests. Route: inline. Status: done (RED→GREEN, 4 tests). Commit d969d47.
 - T2 (S2, S4): new catalog types and Sheets read/write for `plan` and `ejercicios`, reading by header name. Route: inline. Status: done (tests/plan-sheets.test.mjs, 6 tests). Commit ca3db12.
 - T3 (S2, S5, S6): app builds sessions from mesocycle + section; pending state. Route: inline. Status: done (tests/plan-session.test.mjs, 5 tests; season-sessions updated). Commit ca3db12.
 - T4 (S1): import master into the Sheet, removing the obsolete catalog tabs. Route: inline. Status: done (see L10).
+- T6 (S7): remove odd/plan-data (catalog.json, master CSVs, buildCatalog, csv.mjs, importCatalog, sessions.json), the catalog write path in the server, and catalog fixtures from tests. Route: inline. Status: done (see L14).
 - T5: verification. Status: done: 56/56 tests, `nuxi build` OK, real Sheet read back (L10), `season_sessions` reset and regenerated (L12, L13), UI checked (L13).
 
 ## Log
@@ -30,3 +32,4 @@ Branch: feat/plan-master-ab. Delivery strategy: ask-on-risk. Test runner: node -
 - L11: `season_sessions` in the Sheet still has 114 rows with old ids (CAD27-MES01-D01). Not touched: clearing it was not part of the import go-ahead. The app only backfills seasons without rows, so these rows stay stale until cleared.
 - L12 (2026-11-26): user: "Sí, borralas". Cleared `season_sessions` in the real Sheet with `syncTrainingTablesToGoogleSheets(creds, { seasonSessions: [] })` (114 → 0 rows). Read-back: 0 rows. Simulated backfill with `buildSeasonSessions` on the real data (no write): TEM0001 → 114 rows with ids CAD27-MES01-A, CAD27-MES02-A/B, CAD27-MES03-A/B and '' for pending mesocycles. The app writes them on its next load (backfill in useCoachWorkspace). UI still not checked in the browser.
 - L13 (2026-11-26): UI checked in the browser against the real Sheet (npm run dev). S15 and S14 show "Plan pendiente de confirmar" (mesocycles 5 and 4). S10 shows three "Sesión A · Fuerza base" cards (19 min); the session page shows 4 blocks (Activa 7', Rápido 5', Fuerte 5', Juega 2'), 22 exercises, dose "X8 · 35"", the row tip as "Clave del entrenador", exercise tips and progressions when present. After the load, `season_sessions` has 114 rows again (backfill).
+- L14 (2026-11-26): user asked why `odd/plan-data/catalog.json` exists if Sheets is the only source; verified the app never reads it (only the importer and tests did). User: "Sí, sacalos". Removed odd/plan-data entirely; `syncTrainingTablesToGoogleSheets` now writes only operational tables (`buildOperationalSheetTables`) and rejects `catalog` / `includeCatalog: true`; the app payload no longer sends `includeCatalog`. Tests use inline fixtures. Trade-off accepted: mesocycles and combine tests now live only in Sheets (backup = Sheet version history).

@@ -5,15 +5,15 @@ Aplicación para que entrenadores den el módulo de preparación física de un p
 ## Principios
 
 1. **Google Sheets es la única fuente.** Si la lectura falla, la aplicación no muestra datos de respaldo.
-2. **El catálogo se importa, no se edita a mano.** Lo genera `odd/plan-data/buildCatalog.mjs`: las fases y los tests salen del PDF, y el plan y los ejercicios salen del libro master (`odd/plan-data/master/*.csv`).
-3. **La operación se escribe desde la aplicación.** El catálogo no puede sobrescribirse desde el endpoint de sincronización.
+2. **El catálogo se edita en Google Sheets.** El repositorio no guarda copias del catálogo ni lo importa: las pestañas `plan` y `ejercicios` se completan copiando las filas del libro master, y el historial de versiones de la hoja es su respaldo.
+3. **La operación se escribe desde la aplicación.** La sincronización rechaza cualquier intento de escribir el catálogo.
 4. **Sin contenido inventado.** Si falta una dosis, un bloque o un ejercicio, la aplicación lo informa; nunca rellena con otro contenido.
 
 ## Modelo de datos actual
 
 Hay dos grupos de hojas. Los nombres son los que lee el código hoy.
 
-### Catálogo (se reemplaza con la importación)
+### Catálogo (se edita en Google Sheets)
 
 | Hoja | Contenido |
 | --- | --- |
@@ -41,7 +41,7 @@ Si una semana cae en un mesociclo que todavía no tiene filas en `plan`, la apli
 
 | Entidad | Formato | Ejemplo | Origen |
 | --- | --- | --- | --- |
-| Macrociclo | `CAD` + año del plan | `CAD27` | Fijo en `buildCatalog.mjs`. Las 42 semanas son un dato (`totalWeeks`), no parte del ID. |
+| Macrociclo | `CAD` + año del plan | `CAD27` | Hoja `macrocycles`. Las 42 semanas son un dato (`totalWeeks`), no parte del ID. |
 | Fase | `{macro}-MES{NN}` | `CAD27-MES01` | Derivado del orden de la fase. |
 | Fila de plan | `M{NN}-{BLOQUE}-{sección}-{NNN}` | `M01-ACT-A-001` | Master. |
 | Ficha de ejercicio | `EJ-{NNN}` | `EJ-001` | Master. |
@@ -101,17 +101,8 @@ GOOGLE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\
 No subas `.env` ni la clave privada al repositorio.
 
 - La lectura usa `GET /api/sheets-db`.
-- La escritura operativa usa `POST /api/sheets-sync`. No puede sobrescribir el catálogo.
-- El catálogo se reemplaza solo con la importación local explícita. Al reemplazarlo se borran las pestañas del modelo anterior (`mesocycle_sessions`, `training_blocks`, `block_exercises`, `block_exercise_doses`, `exercises`, `home_sessions`).
-
-Para actualizar el plan desde el master: descargar las pestañas `plan` y `ejercicios` como CSV en `odd/plan-data/master/` y ejecutar:
-
-```bash
-node odd/plan-data/buildCatalog.mjs
-node odd/plan-data/importCatalog.mjs --replace-catalog
-```
-
-También se pueden editar las filas directamente en las pestañas `plan` y `ejercicios` de la hoja: la aplicación las lee tal cual.
+- La escritura operativa usa `POST /api/sheets-sync`. Solo escribe las hojas de operación; si el cuerpo trae `catalog` o `includeCatalog: true`, responde con error.
+- El catálogo (`macrocycles`, `mesocycles`, `plan`, `ejercicios`, `tests`) se edita a mano en la hoja. Para actualizar el plan, copiá las filas de las pestañas `plan` y `ejercicios` del master en las pestañas del mismo nombre, con la fila de encabezado. La aplicación las lee en la siguiente carga (o con **Actualizar**).
 
 ## Imágenes de ejercicios
 
@@ -127,7 +118,6 @@ app/
 server/
   api/             # Endpoints: generación de sesión, lectura y sincronización de Sheets
   utils/           # Cliente de Google Sheets y rangos de hojas
-odd/plan-data/     # Fuentes del catálogo, constructor e importador
 odd/tasks/         # Documento de la funcionalidad y su registro
 tests/             # Pruebas con node:test
 ```
