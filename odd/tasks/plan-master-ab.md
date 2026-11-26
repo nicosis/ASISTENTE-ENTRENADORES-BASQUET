@@ -13,8 +13,8 @@ Branch: feat/plan-master-ab. Delivery strategy: ask-on-risk. Test runner: node -
 - T1 (S3): pure function for the A/B section with tests. Route: inline. Status: done (RED→GREEN, 4 tests). Commit d969d47.
 - T2 (S2, S4): new catalog types and Sheets read/write for `plan` and `ejercicios`, reading by header name. Route: inline. Status: done (tests/plan-sheets.test.mjs, 6 tests). Commit ca3db12.
 - T3 (S2, S5, S6): app builds sessions from mesocycle + section; pending state. Route: inline. Status: done (tests/plan-session.test.mjs, 5 tests; season-sessions updated). Commit ca3db12.
-- T4 (S1): import master into the Sheet, removing the obsolete catalog tabs. Route: inline. Status: pending, waiting for the user's go-ahead to write the real Sheet.
-- T5: verification. Status: partial: 56/56 tests and `nuxi build` OK. Real Sheet and UI not checked yet.
+- T4 (S1): import master into the Sheet, removing the obsolete catalog tabs. Route: inline. Status: done (see L10).
+- T5: verification. Status: partial: 56/56 tests, `nuxi build` OK, real Sheet read back OK (L10). UI not checked in the browser; `season_sessions` still holds old-model rows (L11).
 
 ## Log
 - L1 (2026-11-26, user's original request): "mira, los datos actuales en la bbdd son de prueba asi que no pasa nada si perdemos algo. lo que quiero es remplazar los actuales por lo que tenemos en master, la tabla plan define los bloques de cada sesion, y si es A o B lo que define es que 1 mes de aplica A y al siguiente B en ciclo para daRLE variabvilidad a los ejercicios, me seguis? entonce sen la tabla ejercicios, con las columnas actuales lo tenemos no hacen falta mas, creo que como esta en master lo tendriamos no hace faltan todas de la bbdd en ejercicios porque no las usaremos, me seguis?"
@@ -26,3 +26,5 @@ Branch: feat/plan-master-ab. Delivery strategy: ask-on-risk. Test runner: node -
 - L7: Test-first exception: T2/T3 tests were written right after the implementation, not before; T1 followed RED→GREEN.
 - L8: Verification: `node --test tests/*.test.mjs` 56/56; `npx nuxi build` OK. No typecheck available (see README). RDD is off (global). Risk: none (catalog tabs are rebuilt by the import; the Sheet keeps version history).
 - L9: Pending: run `node odd/plan-data/importCatalog.mjs --replace-catalog` against the real Sheet (deletes the six obsolete tabs); clear old `season_sessions` rows (session ids like CAD27-MES01-D01) so the app regenerates them; check the session page in the browser.
+- L10 (2026-11-26): user: "Sí, importá". Ran `node --env-file=.env odd/plan-data/importCatalog.mjs --replace-catalog`: macrocycles 1, mesocycles 11, plan 132, ejercicios 146, tests 7. Read-back with `readDatabaseFromGoogleSheets`: same counts; the six obsolete tabs are gone (14 tabs left). Hydrated from the real Sheet: S1 CAD27-MES01-A, S5 CAD27-MES02-B, S9 CAD27-MES03-A, each with Activa(10) Rápido(4) Fuerte(5) Juega(3); S11 → pending-plan (mesocycle 4).
+- L11: `season_sessions` in the Sheet still has 114 rows with old ids (CAD27-MES01-D01). Not touched: clearing it was not part of the import go-ahead. The app only backfills seasons without rows, so these rows stay stale until cleared.
