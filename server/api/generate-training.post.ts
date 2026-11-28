@@ -9,6 +9,7 @@ import {
 } from '../../app/shared/training'
 import { readDatabaseFromGoogleSheets } from '../utils/googleSheets'
 import { alignCadeteCatalog, getCadeteWeeks } from '../../app/shared/cadeteCalendar'
+import { parsePlanSection, type PlanSection } from '../../app/shared/planSection'
 
 interface GenerateTrainingBody {
   day?: TrainingDay
@@ -20,6 +21,8 @@ interface GenerateTrainingBody {
   startsAt?: string
   holidayWeeks?: string[]
   seasonId?: string
+  /** Section the coach opened: A (Carga) or B (Afinamiento). */
+  section?: PlanSection
 }
 
 export default defineEventHandler(async (event) => {
@@ -68,6 +71,7 @@ export default defineEventHandler(async (event) => {
       body.day === 'dia1' || body.day === 'dia2' || body.day === 'dia3'
         ? body.day
         : 'dia1'
+    const section: PlanSection = parsePlanSection(body.section) || 'A'
     const weekNumber =
       typeof body.weekNumber === 'number' && Number.isFinite(body.weekNumber)
         ? body.weekNumber
@@ -128,6 +132,7 @@ export default defineEventHandler(async (event) => {
         frequency,
         weekNumber,
         day,
+        section,
       },
       catalog,
     )

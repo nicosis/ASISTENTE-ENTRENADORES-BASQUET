@@ -1,6 +1,5 @@
 import { computed, onMounted, ref } from 'vue'
 import {
-  getHolidayDataStatus,
   type AgeCategory,
   type Frequency,
   type MicrocycleRecord,
@@ -11,7 +10,6 @@ import {
   ageCategoryOptions,
   asLocalDate,
   blockPalette,
-  categoryLabelFor,
   formattedDate,
   isAgeCategory,
   isTeamStatus,
@@ -35,7 +33,8 @@ import { useTrainingPlan } from '~/composables/useTrainingPlan'
 import { alignCadeteCatalog, getCadeteWeeks, holidayLabelForWeek, suggestedHolidayWeeks } from '~/shared/cadeteCalendar'
 import { getCurrentSeasonStart } from '~/shared/cadeteAnnualPlan'
 import { currentSeasonWeek } from '~/shared/seasonWeek'
-import { buildSeasonSessions, type SeasonSessionRecord } from '~/shared/seasonSessions'
+import { buildSeasonSessions, chooseSessionSection, doneCountForWeek, setWeekSessionsDone, type SeasonSessionRecord } from '~/shared/seasonSessions'
+import type { PlanSection } from '~/shared/planSection'
 import { createSerialTaskQueue } from '~/shared/serialTaskQueue'
 import { useWeeklyReviews } from '~/composables/useWeeklyReviews'
 
@@ -65,8 +64,7 @@ export {
 
 export function useCoachWorkspace() {
   const emptyTrainingCatalog: TrainingCatalogTables = {
-    macrocycles: [], mesocycles: [], mesocycleSessions: [],
-    trainingBlocks: [], blockExercises: [], exercises: [], homeSessions: [], tests: [],
+    macrocycles: [], mesocycles: [], planItems: [], exercises: [], tests: [],
   }
 
   const coaches = ref<CoachProfile[]>([])
@@ -93,6 +91,8 @@ export function useCoachWorkspace() {
   const activeSeasonId = ref('')
   const currentWeekNumber = ref(1)
   const selectedDay = ref<DayId>('dia1')
+  /** Section the coach is opening or has open: A (Carga) or B (Afinamiento). */
+  const selectedSection = ref<PlanSection>('A')
   const session = ref<GeneratedSessionResponse | null>(null)
   const loadingSession = ref(false)
   const error = ref('')
@@ -224,7 +224,7 @@ export function useCoachWorkspace() {
   const trainingDataStatus = computed(() =>
     activeSeason.value
       ? currentPhase.value.id && isHolidayWeek.value
-        ? getHolidayDataStatus(activePlan.value.id, catalog.value)
+        ? { available: true }
         : currentPhase.value.id && currentPhase.value.type === 'assessment'
           ? { available: catalog.value.tests.some(item => item.macrocycleId === activePlan.value.id && item.milestoneWeeks.includes(`S${currentWeekNumber.value}`)), message: 'No hay pruebas configuradas para esta semana.' }
         : catalogTrainingDataStatus.value
@@ -258,36 +258,6 @@ export function useCoachWorkspace() {
       ? !isCadeteHoliday.value && currentPhase.value.type !== 'assessment'
       : currentPhase.value.type === 'training',
   )
-  const holidayHomeSessions = computed(() => {
-    const matching = catalog.value.homeSessions.filter(item =>
-      item.macrocycleId === activeSeason.value?.macrocycleId &&
-      (!item.weekNumbers?.length || item.weekNumbers.includes(currentWeekNumber.value)),
-    )
-    const groups = new Map<string, {
-      id: string
-      name: string
-      minutes: number
-      format: string
-      items: Array<{ id: string; name: string; dose: string; cue: string }>
-    }>()
-    for (const item of matching) {
-      const groupId = `${item.macrocycleId}:${item.code}:${item.name}`
-      let group = groups.get(groupId)
-      if (!group) {
-        group = { id: groupId, name: item.name, minutes: item.minutes, format: item.format, items: [] }
-        groups.set(groupId, group)
-      }
-      const exercise = catalog.value.exercises.find(exercise => exercise.id === item.exerciseId)
-      if (!exercise) continue
-      group.items.push({
-        id: item.id,
-        name: exercise.name,
-        dose: item.weekDoses?.[currentWeekNumber.value] || item.doseHoliday1,
-        cue: exercise.cue,
-      })
-    }
-    return [...groups.values()]
-  })
   /** Season test battery grouped by the milestone weeks where each test is run (e.g. S1, S21, S42). */
   const seasonAssessments = computed(() => {
     const tests = catalog.value.tests
@@ -340,23 +310,39 @@ export function useCoachWorkspace() {
     return `Semana ${normalizedWeekNumber} · ${startLabel} – ${endLabel}`
   }
 
-  const nextWeekMicrocycle = computed(() =>
-    microcycles.value.find(
+  /** Next season week, with the objective of its phase (weeks no longer copy it). */
+  const nextWeekMicrocycle = computed(() => {
+    const week = microcycles.value.find(
       (item) =>
         item.seasonId === activeSeason.value?.id &&
         item.weekNumber === currentWeekNumber.value + 1,
-    ),
+    )
+    if (!week) return undefined
+    const phase = catalog.value.mesocycles.find((item) => item.id === week.mesocycleId)
+    return { ...week, objective: phase?.objective ?? '' }
+  })
+
+  /** Sessions of the displayed week marked as done, from `season_sessions.done_at`. */
+  const activeWeekDoneCount = computed(() =>
+    activeSeason.value
+      ? doneCountForWeek(seasonSessions.value, activeSeason.value.id, currentWeekNumber.value)
+      : 0,
   )
 
   const nextSessionIndex = computed(() => {
-    const done = activeMicrocycle.value?.sessionsDone ?? 0
+    const done = activeWeekDoneCount.value
     return done < frequency.value ? done : -1
   })
 
   function setActiveWeekSessionsDone(count: number): void {
-    const microcycle = activeMicrocycle.value
-    if (!microcycle) return
-    microcycle.sessionsDone = Math.min(frequency.value, Math.max(0, count))
+    if (!activeSeason.value) return
+    seasonSessions.value = setWeekSessionsDone(
+      seasonSessions.value,
+      activeSeason.value.id,
+      currentWeekNumber.value,
+      Math.min(frequency.value, Math.max(0, count)),
+      new Date().toISOString(),
+    )
     saveState()
   }
 
@@ -374,7 +360,6 @@ export function useCoachWorkspace() {
       reviews: reviews.value.map((item) => ({ ...item })),
       microcycles: microcycles.value.map((item) => ({ ...item })),
       seasonSessions: seasonSessions.value.map((item) => ({ ...item })),
-      includeCatalog: false,
     }
     await syncQueue.enqueue(async ({ isLatest }) => {
       try {
@@ -508,9 +493,9 @@ export function useCoachWorkspace() {
     closeHistory,
   } = useWeeklyReviews({
     reviews,
+    weeks: microcycles,
     activeSeasonId,
-    activeSeason,
-    displayedWeekStart,
+    activeWeek: activeMicrocycle,
     onSave: saveState,
   })
 
@@ -603,8 +588,13 @@ export function useCoachWorkspace() {
     teams.value = teams.value.filter((team) => team.id !== teamId)
     teamPlayers.value = teamPlayers.value.filter((membership) => membership.teamId !== teamId)
     seasons.value = seasons.value.filter((season) => season.teamId !== teamId)
+    const removedWeekIds = new Set(
+      microcycles.value
+        .filter((microcycle) => removedSeasonIds.has(microcycle.seasonId))
+        .map((microcycle) => microcycle.id),
+    )
     reviews.value = reviews.value.filter(
-      (review) => !removedSeasonIds.has(review.seasonId),
+      (review) => !removedWeekIds.has(review.seasonWeekId),
     )
     microcycles.value = microcycles.value.filter(
       (microcycle) => !removedSeasonIds.has(microcycle.seasonId),
@@ -798,7 +788,6 @@ export function useCoachWorkspace() {
       teamId: activeTeam.value.id,
       macrocycleId: resolvedMacrocycle.id,
       name: seasonDraft.value.name || '2026-27',
-      category: categoryLabelFor(seasonDraft.value.ageCategory),
       ageCategory: seasonDraft.value.ageCategory,
       startsAt: seasonDraft.value.startsAt,
       frequency: seasonDraft.value.frequency,
@@ -823,15 +812,11 @@ export function useCoachWorkspace() {
         return {
           id,
           seasonId: newSeason.id,
-          macrocycleId: resolvedMacrocycle.id,
           mesocycleId: mesocycle?.id || '',
           weekNumber,
           weekStart,
           weekEnd: addDays(weekStart, 6),
-          objective: mesocycle?.objective || '',
-          loadIndex: mesocycle?.load || 0,
           status: 'planned',
-          sessionsDone: 0,
         }
       },
     )
@@ -865,12 +850,33 @@ export function useCoachWorkspace() {
     activeTeamTab.value = 'week'
   }
 
-  async function generateSession(day: DayId): Promise<void> {
+  /** Records on a season session row the section the coach chose, and syncs it to Sheets. */
+  function recordChosenSection(rowId: string | undefined, section: PlanSection): void {
+    if (!rowId) return
+    const updated = chooseSessionSection(seasonSessions.value, rowId, section)
+    if (updated === seasonSessions.value) return
+    seasonSessions.value = updated
+    saveState()
+  }
+
+  /** Section chosen for each training day of the displayed week; '' when not chosen yet. */
+  const activeWeekChosenSections = computed<Partial<Record<DayId, PlanSection | ''>>>(() =>
+    Object.fromEntries(
+      activeSeasonSessions.value
+        .filter((row) => row.weekNumber === currentWeekNumber.value)
+        .map((row) => [row.day, row.section]),
+    ),
+  )
+
+  async function generateSession(day: DayId, section: PlanSection): Promise<void> {
     if (!activeSeason.value) {
       error.value = 'Crea una temporada en Google Sheets antes de generar una sesión.'
       return
     }
     selectedDay.value = day
+    selectedSection.value = section
+    // Resolve the row now: the week shown may change while the session loads.
+    const openedRowId = selectedSeasonSession.value?.id
     loadingSession.value = true
     error.value = ''
     try {
@@ -888,9 +894,11 @@ export function useCoachWorkspace() {
             ageCategory: activeSeason.value?.ageCategory || 'cadete',
             startsAt: activeSeason.value?.startsAt,
             holidayWeeks: activeSeason.value?.holidayWeeks,
+            section,
           },
         },
       )
+      recordChosenSection(openedRowId, section)
       view.value = 'session'
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : ''
@@ -967,11 +975,12 @@ export function useCoachWorkspace() {
     hydratedPreviewSession,
     currentWeekNumber,
     selectedDay,
+    selectedSection,
+    activeWeekChosenSections,
     displayedWeekStart,
     isCadeteHoliday,
     isHolidayWeek,
     isTrainingWeek,
-    holidayHomeSessions,
     seasonAssessments,
     canGoToPreviousWeek,
     canGoToNextWeek,

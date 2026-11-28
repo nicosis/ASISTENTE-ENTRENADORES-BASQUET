@@ -7,7 +7,19 @@ import {
   useCoachWorkspace,
 } from "~/composables/useCoachWorkspace";
 import { isoToSpanishDate, spanishDateToIso } from "~/shared/spanishDate";
+import { categoryLabelFor } from "~/composables/useCoachStorage";
 import { phaseColorFor, phaseWeekNumbers } from "~/shared/phaseColors";
+import {
+  mesocycleLabel,
+  phaseKindLabel,
+  planSectionLabel,
+} from "~/shared/planSection";
+
+/** Category label of a team's active season (seasons store only age_category). */
+function activeSeasonLabelFor(teamId: string): string {
+  const season = seasons.value.find((item) => item.teamId === teamId && item.status === "active");
+  return season ? categoryLabelFor(season.ageCategory) : "";
+}
 
 const {
   coach,
@@ -46,11 +58,12 @@ const {
   hydratedPreviewSession,
   currentWeekNumber,
   selectedDay,
+  selectedSection,
+  activeWeekChosenSections,
   displayedWeekStart,
   isCadeteHoliday,
   isHolidayWeek,
   isTrainingWeek,
-  holidayHomeSessions,
   seasonAssessments,
   canGoToPreviousWeek,
   canGoToNextWeek,
@@ -95,6 +108,14 @@ const {
   generateSession,
   refreshDatabaseFromSheets,
 } = useCoachWorkspace();
+
+/** The season can be browsed (annual view, tests, roster) even while a phase has no plan rows yet, like the preseason. */
+const canBrowseSeason = computed(
+  () =>
+    trainingDataStatus.value.available ||
+    ("code" in trainingDataStatus.value &&
+      trainingDataStatus.value.code === "pending-plan"),
+);
 
 const lastSyncedLabel = computed(() => {
   if (!lastSyncedAt.value) return "";
@@ -453,9 +474,7 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
             <p>{{ team.club }}</p>
             <div class="team-card-meta">
               <strong>{{
-                seasons.find(
-                  (item) => item.teamId === team.id && item.status === "active",
-                )?.category || "Sin temporada activa (cerrada)"
+                activeSeasonLabelFor(team.id) || "Sin temporada activa (cerrada)"
               }}</strong>
               <small>{{ playerCountByTeam.get(team.id) || 0 }} jugadores</small>
             </div>
@@ -709,7 +728,7 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
             }})
           </p>
           <h1>{{ activeTeam?.name }}</h1>
-          <p>{{ activeSeason?.category }} · {{ activeTeam?.club }}</p>
+          <p>{{ activeSeason ? categoryLabelFor(activeSeason.ageCategory) : '' }} · {{ activeTeam?.club }}</p>
           <p v-if="activeMicrocycle" class="microcycle-status">
             {{ microcycleStatusLabel(activeMicrocycle.status) }} · solo lectura
           </p>
@@ -814,7 +833,7 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
       <section class="season-summary">
         <div>
           <span>CATEGORÍA Y NIVEL</span>
-          <strong>{{ activeSeason?.category || "—" }}</strong>
+          <strong>{{ activeSeason ? categoryLabelFor(activeSeason.ageCategory) : "—" }}</strong>
         </div>
         <div>
           <span>ENTRENOS</span>
@@ -850,13 +869,29 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
         </progress>
       </section>
 
-      <section v-if="!trainingDataStatus.available" class="panel-box">
-        <p class="eyebrow">INFORMACIÓN NO DISPONIBLE</p>
-        <h2>No se puede mostrar este entrenamiento</h2>
-        <p class="panel-lead">
-          {{ trainingDataStatus.message }} Revisá los datos relacionados en la
-          base de datos antes de continuar.
-        </p>
+      <section
+        v-if="
+          !trainingDataStatus.available &&
+          (activeTeamTab === 'week' || !canBrowseSeason)
+        "
+        class="panel-box"
+      >
+        <template v-if="trainingDataStatus.code === 'pending-plan'">
+          <p class="eyebrow">PLAN PENDIENTE · SEMANA {{ currentWeekNumber }}</p>
+          <h2>Plan pendiente de confirmar</h2>
+          <p class="panel-lead">
+            {{ trainingDataStatus.message }} Cuando se carguen sus ejercicios
+            en la tabla plan, las sesiones aparecerán acá.
+          </p>
+        </template>
+        <template v-else>
+          <p class="eyebrow">INFORMACIÓN NO DISPONIBLE</p>
+          <h2>No se puede mostrar este entrenamiento</h2>
+          <p class="panel-lead">
+            {{ trainingDataStatus.message }} Revisá los datos relacionados en la
+            base de datos antes de continuar.
+          </p>
+        </template>
         <nav class="week-navigation" aria-label="Cambiar de semana">
           <button
             type="button"
@@ -877,7 +912,7 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
 
       <!-- Navegación de pestañas locales -->
       <nav
-        v-if="trainingDataStatus.available"
+        v-if="canBrowseSeason"
         class="subtabs"
         aria-label="Vistas del macrociclo"
       >
@@ -917,7 +952,7 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
           <div>
             <p class="eyebrow">
               SEMANA {{ currentWeekNumber }} DE {{ activePlan.totalWeeks }} ·
-              {{ currentPhase.id }}
+              {{ phaseKindLabel(currentPhase).toUpperCase() }}
             </p>
             <h2>{{ currentPhase.name }}</h2>
             <span>
@@ -947,25 +982,11 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
 
         <section v-if="isHolidayWeek" class="holiday-notice-card">
           <p class="eyebrow">SEMANA DE RECESO</p>
-          <h3>Descanso de pista: trabajo autónomo en casa</h3>
+          <h3>Descanso de pista</h3>
           <p>
-            Esta semana ({{ weekLabel }}) corresponde a vacaciones. Realiza las
-            actividades indicadas para esta semana.
+            Esta semana ({{ weekLabel }}) corresponde a vacaciones. No hay
+            sesiones programadas.
           </p>
-          <article
-            v-for="home in holidayHomeSessions"
-            :key="home.id"
-            class="holiday-session-card"
-          >
-            <h4>{{ home.name }} · {{ home.minutes }} min</h4>
-            <p>{{ home.format }}</p>
-            <ul>
-              <li v-for="item in home.items" :key="item.id">
-                <strong>{{ item.name }}</strong> — {{ item.dose }}<br />
-                <small>{{ item.cue }}</small>
-              </li>
-            </ul>
-          </article>
         </section>
 
         <template v-if="isTrainingWeek">
@@ -993,7 +1014,7 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
           <section class="session-grid">
             <article
               v-for="(item, index) in weeklySessions"
-              :key="item.id"
+              :key="item.day"
               :class="{
                 'is-next': nextSessionIndex === index,
                 'is-done': index < doneCount,
@@ -1011,22 +1032,38 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
               <span v-else-if="index < doneCount" class="session-state-label"
                 >Hecha</span
               >
-              <h3>{{ item.name }}</h3>
-              <p class="session-focus">{{ item.focus }}</p>
-              <p>
-                <strong>{{ item.totalMinutes }} min</strong>
+              <h3>{{ item.focus }}</h3>
+              <p class="session-focus">
+                <template v-if="activeWeekChosenSections[item.day]">
+                  Elegida:
+                  <strong>{{
+                    planSectionLabel(activeWeekChosenSections[item.day] || "A")
+                  }}</strong>
+                </template>
+                <template v-else>Elige Carga o Afinamiento</template>
               </p>
               <div class="card-actions">
                 <button
-                  class="primary-button"
+                  v-for="variant in item.variants"
+                  :key="variant.section"
+                  :class="
+                    activeWeekChosenSections[item.day] === variant.section
+                      ? 'primary-button'
+                      : 'secondary-button'
+                  "
                   type="button"
+                  :aria-pressed="
+                    activeWeekChosenSections[item.day] === variant.section
+                  "
                   :disabled="loadingSession"
-                  @click="generateSession(item.day)"
+                  @click="generateSession(item.day, variant.section)"
                 >
                   {{
-                    loadingSession && selectedDay === item.day
+                    loadingSession &&
+                    selectedDay === item.day &&
+                    selectedSection === variant.section
                       ? "Preparando…"
-                      : "Ver bloques y ejercicios →"
+                      : `${variant.name} · ${variant.totalMinutes} min →`
                   }}
                 </button>
                 <button
@@ -1086,7 +1123,7 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
 
       <template
         v-else-if="
-          trainingDataStatus.available && activeTeamTab === 'assessments'
+          canBrowseSeason && activeTeamTab === 'assessments'
         "
       >
         <section class="panel-box">
@@ -1104,7 +1141,7 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
       </template>
 
       <template
-        v-else-if="trainingDataStatus.available && activeTeamTab === 'roster'"
+        v-else-if="canBrowseSeason && activeTeamTab === 'roster'"
       >
         <section class="panel-box roster-panel">
           <div class="section-heading">
@@ -1144,7 +1181,7 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
 
       <!-- PESTAÑA 2: ESTRUCTURA ANUAL -->
       <template
-        v-else-if="trainingDataStatus.available && activeTeamTab === 'annual'"
+        v-else-if="canBrowseSeason && activeTeamTab === 'annual'"
       >
         <section class="phases-strip">
           <div class="phases-header">
@@ -1158,7 +1195,8 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
               class="phase-badge"
               :style="{ background: phaseColorFor(currentPhase.phaseOrder) }"
             >
-              {{ currentPhase.name }} · Semana {{ currentWeekNumber }} (Carga
+              {{ mesocycleLabel(currentPhase) }} · Semana
+              {{ currentWeekNumber }} (Carga
               {{ currentWeekContext.loadIndex }}/10{{
                 currentWeekContext.isDeload ? " · Descarga" : ""
               }})
@@ -1175,12 +1213,20 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
             >
               <div class="phase-row-header">
                 <span class="phase-row-title">
+                  <span class="eyebrow">{{ phaseKindLabel(ph) }}</span>
                   <strong>{{ ph.name }}</strong>
                   <small>Semanas {{ ph.weekStart }}–{{ ph.weekEnd }}</small>
                 </span>
-                <span class="phase-row-objective">
+                <span v-if="ph.objective" class="phase-row-objective">
                   <span>Objetivo</span>
                   {{ ph.objective }}
+                  <small v-if="ph.levelMix" class="phase-row-levels">
+                    Bloque por niveles (0 · I-II · III-IV):
+                    <strong
+                      >{{ ph.levelMix.level0 }} · {{ ph.levelMix.level12 }} ·
+                      {{ ph.levelMix.level34 }} %</strong
+                    >
+                  </small>
                 </span>
               </div>
               <div class="week-grid" aria-label="Semanas de la fase">
@@ -1204,9 +1250,10 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
                   <span class="week-cell-date">{{
                     annualWeekLabel(weekNumber).replace(/^Semana \d+ · /, "")
                   }}</span>
-                  <span class="week-cell-load"
+                  <span v-if="ph.type !== 'holiday'" class="week-cell-load"
                     >Carga <strong>{{ ph.load }}/10</strong></span
                   >
+                  <span v-else class="week-cell-load">Receso</span>
                   <span
                     v-if="
                       ph.type === 'training' &&
@@ -1336,6 +1383,10 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
       <p v-else class="eyebrow">
         SESIÓN · {{ session.duration }} MINUTOS TOTALES
       </p>
+      <p class="eyebrow">
+        {{ mesocycleLabel(session.phase).toUpperCase() }} ·
+        {{ planSectionLabel(session.session.section).toUpperCase() }}
+      </p>
       <h1>{{ session.objective }}</h1>
       <p class="session-rationale">{{ session.rationale }}</p>
 
@@ -1406,31 +1457,28 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
                 :exercise-name="item.exercise.name"
               />
               <div class="exercise-content">
-                <div class="exercise-meta-top">
-                  <span>
-                    {{ item.exercise.movementLevel
-                    }}<span v-if="item.exercise.movementArea">
-                      · {{ item.exercise.movementArea }}</span
-                    >
-                  </span>
-                  <code>Material: {{ item.exercise.material }}</code>
+                <div v-if="item.category" class="exercise-meta-top">
+                  <span>{{ item.category }}</span>
                 </div>
                 <h3>{{ item.exercise.name }}</h3>
                 <strong class="dose-pill">Dosis: {{ item.dose }}</strong>
-                <p class="cue-highlight">
+                <p v-if="item.tip" class="cue-highlight">
                   <strong>Clave del entrenador:</strong>
-                  {{ item.exercise.cue }}
+                  {{ item.tip }}
                 </p>
-                <ul class="how-list">
-                  <li v-for="step in item.exercise.how" :key="step">
-                    {{ step }}
+                <ul v-if="item.exercise.tips.length" class="how-list">
+                  <li v-for="tip in item.exercise.tips" :key="tip">
+                    {{ tip }}
                   </li>
                 </ul>
-                <div class="progression-row">
-                  <span>
+                <div
+                  v-if="item.exercise.easier || item.exercise.harder"
+                  class="progression-row"
+                >
+                  <span v-if="item.exercise.easier">
                     <strong>Más fácil:</strong> {{ item.exercise.easier }}
                   </span>
-                  <span>
+                  <span v-if="item.exercise.harder">
                     <strong>Más difícil:</strong> {{ item.exercise.harder }}
                   </span>
                 </div>
@@ -2233,6 +2281,9 @@ legend {
   color: var(--muted);
   font-size: 12px;
 }
+.phase-row-levels strong {
+  color: var(--ink);
+}
 .phase-row-objective span {
   color: #5f7491;
   font-size: 10px;
@@ -2275,10 +2326,7 @@ legend {
   font-size: 11px;
   line-height: 1.25;
 }
-.week-cell-load {
-  color: var(--muted);
-  font-size: 11px;
-}
+.week-cell-load,
 .week-cell-load strong {
   color: var(--ink);
 }

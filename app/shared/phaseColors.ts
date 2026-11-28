@@ -4,8 +4,12 @@ const phaseColors = [
   '#a27447', '#ad6147', '#69778a', '#497e73', '#765f86', '#526171',
 ] as const
 
+/** Preseason and recesses (phase order 0) share a neutral color of their own. */
+const unnumberedPhaseColor = '#7d7468'
+
 export function phaseColorFor(phaseOrder: number): string {
-  return phaseColors[(Math.max(1, phaseOrder) - 1) % phaseColors.length] ?? phaseColors[0]
+  if (!(phaseOrder >= 1)) return unnumberedPhaseColor
+  return phaseColors[(phaseOrder - 1) % phaseColors.length] ?? phaseColors[0]
 }
 
 export function phaseWeekNumbers(phase: { weekStart: number; weekEnd: number }): number[] {

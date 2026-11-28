@@ -1,31 +1,20 @@
 import { createSign } from 'node:crypto'
-import { sheetDataRange } from './sheetRanges.ts'
+import { sheetRangeWithHeader } from './sheetRanges.ts'
 import {
-  defaultTrainingCatalog,
-  blockExercises,
-  exercises,
-  homeSessions,
-  mesocycleSessions,
-  mesocycles,
-  macrocycles,
-  trainingBlocks,
-  tests,
   type AgeCategory,
-  type BlockExerciseRecord,
   type ExerciseRecord,
   type Frequency,
-  type HomeSessionRecord,
   type MicrocycleRecord,
-  type MesocycleSessionRecord,
   type PhaseType,
+  type PlanItemRecord,
   type MesocycleRecord,
   type MacrocycleRecord,
-  type TrainingBlockRecord,
   type TestRecord,
   type TrainingCatalogTables,
   type TrainingDay,
 } from '../../app/shared/training.ts'
 import type { SeasonSessionRecord } from '../../app/shared/seasonSessions.ts'
+import { parsePlanSection } from '../../app/shared/planSection.ts'
 
 export interface GoogleSheetsCredentials {
   spreadsheetId: string
@@ -70,10 +59,10 @@ export interface SheetSeasonInput {
   teamId: string
   macrocycleId?: string
   name: string
-  category: string
   ageCategory: AgeCategory
   startsAt: string
   frequency: Frequency
+  /** Monday ISO dates of the holiday weeks; stored as rows of `season_holidays`. */
   holidayWeeks?: string[]
   context: string
   status: 'active' | 'closed'
@@ -81,8 +70,7 @@ export interface SheetSeasonInput {
 
 export interface SheetWeeklyReviewInput {
   id: string
-  seasonId: string
-  weekStart: string
+  seasonWeekId: string
   text: string
 }
 
@@ -99,8 +87,6 @@ export interface OperationalTablesPayload {
   reviews?: SheetWeeklyReviewInput[]
   microcycles?: SheetMicrocycleInput[]
   seasonSessions?: SheetSeasonSessionInput[]
-  includeCatalog?: boolean
-  catalog?: TrainingCatalogTables
 }
 
 export interface SheetsDatabaseSnapshot {
@@ -168,27 +154,26 @@ export interface SyncSheetsResult {
 }
 
 const SHEET_TITLES = {
-  macrocycles: 'macrocycles',
-  mesocycles: 'mesocycles',
-  mesocycleSessions: 'mesocycle_sessions',
-  trainingBlocks: 'training_blocks',
-  blockExercises: 'block_exercises',
-  blockExerciseDoses: 'block_exercise_doses',
-  exercises: 'exercises',
-  homeSessions: 'home_sessions',
-  tests: 'tests',
+  planTemplates: 'plan_templates',
+  planPhases: 'plan_phases',
+  plan: 'plan',
+  ejercicios: 'ejercicios',
+  planTests: 'plan_tests',
   coaches: 'coaches',
   teams: 'teams',
   teamCoaches: 'team_coaches',
   players: 'players',
   teamPlayers: 'team_players',
   seasons: 'seasons',
-  weeklyReviews: 'weekly_reviews',
-  microcycles: 'microcycles',
+  seasonHolidays: 'season_holidays',
+  seasonWeeks: 'season_weeks',
   seasonSessions: 'season_sessions',
+  weeklyReviews: 'weekly_reviews',
 } as const
 
 type SheetKey = keyof typeof SHEET_TITLES
+
+
 
 function findExistingSheetTitle(
   key: SheetKey,
@@ -253,11 +238,10 @@ export async function getGoogleAccessToken(
   return data.access_token
 }
 
-export function buildTrainingSheetTables(
+/** Sheet tables written by the app. The catalog tabs are edited in Google Sheets and never written here. */
+export function buildOperationalSheetTables(
   operational?: OperationalTablesPayload,
 ): SheetTableDefinition[] {
-  const catalog = operational?.catalog ?? defaultTrainingCatalog
-  const { macrocycles, mesocycles, mesocycleSessions, trainingBlocks, blockExercises, exercises, homeSessions, tests } = catalog
   const activeCoaches =
     operational?.coaches !== undefined ? operational.coaches : []
   const activeTeams =
@@ -276,190 +260,6 @@ export function buildTrainingSheetTables(
     operational?.seasonSessions !== undefined ? operational.seasonSessions : []
 
   return [
-    {
-      title: SHEET_TITLES.macrocycles,
-      headers: [
-        'id',
-        'name',
-        'age_category',
-        'total_weeks',
-      ],
-      rows: macrocycles.map((item) => [
-        item.id,
-        item.name,
-        item.ageCategory,
-        item.totalWeeks,
-      ]),
-      rgbColor: { red: 0.23, green: 0.51, blue: 0.96 },
-    },
-    {
-      title: SHEET_TITLES.mesocycles,
-      headers: [
-        'id',
-        'macrocycle_id',
-        'phase_order',
-        'type',
-        'name',
-        'week_start',
-        'week_end',
-        'objective',
-        'load',
-      ],
-      rows: mesocycles.map((item) => [
-        item.id,
-        item.macrocycleId,
-        item.phaseOrder,
-        item.type,
-        item.name,
-        item.weekStart,
-        item.weekEnd,
-        item.objective,
-        item.load,
-      ]),
-      rgbColor: { red: 0.06, green: 0.73, blue: 0.51 },
-    },
-    {
-      title: SHEET_TITLES.mesocycleSessions,
-      headers: [
-        'id',
-        'mesocycle_id',
-        'day',
-        'order',
-        'name',
-        'focus',
-        'total_minutes',
-      ],
-      rows: mesocycleSessions.map((item) => [
-        item.id,
-        item.mesocycleId,
-        item.day,
-        item.order,
-        item.name,
-        item.focus,
-        item.totalMinutes,
-      ]),
-      rgbColor: { red: 0.96, green: 0.62, blue: 0.04 },
-    },
-    {
-      title: SHEET_TITLES.trainingBlocks,
-      headers: ['id', 'mesocycle_session_id', 'block_order', 'name', 'minutes', 'format'],
-      rows: trainingBlocks.map((item) => [
-        item.id,
-        item.sessionId,
-        item.blockOrder,
-        item.name,
-        item.minutes,
-        item.format,
-      ]),
-      rgbColor: { red: 0.55, green: 0.36, blue: 0.96 },
-    },
-    {
-      title: SHEET_TITLES.blockExercises,
-      headers: [
-        'id',
-        'block_id',
-        'exercise_id',
-        'item_order',
-      ],
-      rows: blockExercises.map((item) => [
-        item.id,
-        item.blockId,
-        item.exerciseId,
-        item.itemOrder,
-      ]),
-      rgbColor: { red: 0.94, green: 0.27, blue: 0.27 },
-    },
-    {
-      title: SHEET_TITLES.blockExerciseDoses,
-      headers: ['block_exercise_id', 'week', 'dose'],
-      rows: blockExercises.flatMap((item) =>
-        Object.keys(item.weekDoses)
-          .map(Number)
-          .sort((a, b) => a - b)
-          .map((week) => [item.id, week, item.weekDoses[week]]),
-      ),
-      rgbColor: { red: 0.94, green: 0.27, blue: 0.27 },
-    },
-    {
-      title: SHEET_TITLES.exercises,
-      headers: [
-        'id',
-        'name',
-        'movement_level',
-        'movement_area',
-        'material',
-        'how_1',
-        'how_2',
-        'how_3',
-        'cue',
-        'errors',
-        'easier',
-        'harder',
-      ],
-      rows: exercises.map((item) => [
-        item.id,
-        item.name,
-        item.movementLevel ?? '',
-        item.movementArea ?? '',
-        item.material,
-        item.how[0] ?? '',
-        item.how[1] ?? '',
-        item.how[2] ?? '',
-        item.cue,
-        item.errors.join(' | '),
-        item.easier,
-        item.harder,
-      ]),
-      rgbColor: { red: 0.93, green: 0.28, blue: 0.6 },
-    },
-    {
-      title: SHEET_TITLES.homeSessions,
-      headers: [
-        'id',
-        'macrocycle_id',
-        'code',
-        'name',
-        'minutes',
-        'format',
-        'exercise_id',
-        'dose_holiday_1',
-        'week_numbers_json',
-        'week_doses_json',
-      ],
-      rows: homeSessions.map((item) => [
-        item.id,
-        item.macrocycleId,
-        item.code,
-        item.name,
-        item.minutes,
-        item.format,
-        item.exerciseId,
-        item.doseHoliday1,
-        item.weekNumbers ? JSON.stringify(item.weekNumbers) : '',
-        item.weekDoses ? JSON.stringify(item.weekDoses) : '',
-      ]),
-      rgbColor: { red: 0.02, green: 0.71, blue: 0.83 },
-    },
-    {
-      title: SHEET_TITLES.tests,
-      headers: [
-        'id',
-        'macrocycle_id',
-        'test_order',
-        'name',
-        'protocol',
-        'milestone_weeks',
-      ],
-      rows: tests.map((item) => [
-        item.id,
-        item.macrocycleId,
-        item.testOrder,
-        item.name,
-        item.protocol,
-        item.milestoneWeeks.join(' | '),
-      ]),
-      rgbColor: { red: 0.39, green: 0.45, blue: 0.55 },
-    },
     {
       title: SHEET_TITLES.coaches,
       headers: ['id', 'name', 'role'],
@@ -506,97 +306,63 @@ export function buildTrainingSheetTables(
     },
     {
       title: SHEET_TITLES.seasons,
-      headers: [
-        'id',
-        'team_id',
-        'macrocycle_id',
-        'name',
-        'category',
-        'age_category',
-        'frequency',
-        'starts_at',
-        'context',
-        'status',
-        'holiday_weeks',
-      ],
-      rows: activeSeasons.map((season) => {
-        const macrocycleId = season.macrocycleId ?? ''
-        return [
-          season.id,
-          season.teamId,
-          macrocycleId,
-          season.name,
-          season.category,
-          season.ageCategory,
-          season.frequency,
-          season.startsAt,
-          season.context,
-          season.status,
-          (season.holidayWeeks || []).join(', '),
-        ]
-      }),
+      headers: ['id', 'team_id', 'plan_template_id', 'name', 'age_category', 'frequency', 'starts_at', 'context', 'status'],
+      rows: activeSeasons.map((season) => [
+        season.id,
+        season.teamId,
+        season.macrocycleId ?? '',
+        season.name,
+        season.ageCategory,
+        season.frequency,
+        season.startsAt,
+        season.context,
+        season.status,
+      ]),
       rgbColor: { red: 0.16, green: 0.38, blue: 0.68 },
     },
     {
-      title: SHEET_TITLES.weeklyReviews,
-      headers: ['id', 'season_id', 'week_start', 'text'],
-      rows: activeReviews.map((review) => [
-        review.id,
-        review.seasonId,
-        review.weekStart,
-        review.text,
-      ]),
-      rgbColor: { red: 0.78, green: 0.45, blue: 0.18 },
+      title: SHEET_TITLES.seasonHolidays,
+      headers: ['season_id', 'week_start'],
+      rows: activeSeasons.flatMap((season) =>
+        [...new Set(season.holidayWeeks ?? [])].sort().map((weekStart) => [season.id, weekStart]),
+      ),
+      rgbColor: { red: 0.16, green: 0.38, blue: 0.68 },
     },
     {
-      title: SHEET_TITLES.microcycles,
-      headers: [
-        'id',
-        'season_id',
-        'macrocycle_id',
-        'mesocycle_id',
-        'week_number',
-        'week_start',
-        'week_end',
-        'objective',
-        'load_index',
-        'status',
-        'sessions_done',
-      ],
+      title: SHEET_TITLES.seasonWeeks,
+      headers: ['id', 'season_id', 'week_number', 'week_start', 'week_end', 'plan_phase_id', 'status'],
       rows: activeMicrocycles.map((item) => [
         item.id,
         item.seasonId,
-        item.macrocycleId,
-        item.mesocycleId,
         item.weekNumber,
         item.weekStart,
         item.weekEnd,
-        item.objective,
-        item.loadIndex,
+        item.mesocycleId,
         item.status,
-        item.sessionsDone,
       ]),
       rgbColor: { red: 0.18, green: 0.56, blue: 0.42 },
     },
     {
       title: SHEET_TITLES.seasonSessions,
-      headers: [
-        'season_id',
-        'session_number',
-        'week_number',
-        'day',
-        'mesocycle_id',
-        'session_id',
-      ],
+      headers: ['id', 'season_id', 'session_number', 'week_number', 'day', 'plan_phase_id', 'plan_session_id', 'done_at', 'section'],
       rows: activeSeasonSessions.map((item) => [
+        item.id,
         item.seasonId,
         item.sessionNumber,
         item.weekNumber,
         item.day,
         item.mesocycleId,
         item.sessionId,
+        item.doneAt ?? '',
+        item.section ?? '',
       ]),
       rgbColor: { red: 0.45, green: 0.3, blue: 0.7 },
+    },
+    {
+      title: SHEET_TITLES.weeklyReviews,
+      headers: ['id', 'season_week_id', 'text'],
+      rows: activeReviews.map((review) => [review.id, review.seasonWeekId, review.text]),
+      rgbColor: { red: 0.78, green: 0.45, blue: 0.18 },
     },
   ]
 }
@@ -608,34 +374,21 @@ const OPERATIONAL_KEY_TITLES: ReadonlyArray<readonly [keyof OperationalTablesPay
   ['players', SHEET_TITLES.players],
   ['teamPlayers', SHEET_TITLES.teamPlayers],
   ['seasons', SHEET_TITLES.seasons],
-  ['reviews', SHEET_TITLES.weeklyReviews],
-  ['microcycles', SHEET_TITLES.microcycles],
+  // Holiday weeks travel inside each season and are stored as their own tab.
+  ['seasons', SHEET_TITLES.seasonHolidays],
+  ['microcycles', SHEET_TITLES.seasonWeeks],
   ['seasonSessions', SHEET_TITLES.seasonSessions],
+  ['reviews', SHEET_TITLES.weeklyReviews],
 ]
 
-const OPERATIONAL_TABLE_TITLES = new Set([
-  SHEET_TITLES.coaches,
-  SHEET_TITLES.teams,
-  SHEET_TITLES.teamCoaches,
-  SHEET_TITLES.players,
-  SHEET_TITLES.teamPlayers,
-  SHEET_TITLES.seasons,
-  SHEET_TITLES.weeklyReviews,
-  SHEET_TITLES.microcycles,
-  SHEET_TITLES.seasonSessions,
-])
-
-const CATALOG_TABLE_TITLES = new Set([
-  SHEET_TITLES.macrocycles,
-  SHEET_TITLES.mesocycles,
-  SHEET_TITLES.mesocycleSessions,
-  SHEET_TITLES.trainingBlocks,
-  SHEET_TITLES.blockExercises,
-  SHEET_TITLES.blockExerciseDoses,
-  SHEET_TITLES.exercises,
-  SHEET_TITLES.homeSessions,
-  SHEET_TITLES.tests,
-])
+/** Rejects payloads that try to write the catalog: it is edited only in Google Sheets. */
+function assertOperationalOnly(payload: unknown): void {
+  if (!payload || typeof payload !== 'object') return
+  const record = payload as Record<string, unknown>
+  if (record.catalog !== undefined || record.includeCatalog === true) {
+    throw new Error('El catálogo no se escribe desde la aplicación: se edita directamente en Google Sheets.')
+  }
+}
 
 interface CachedDatabaseEntry {
   expiresAt: number
@@ -661,43 +414,13 @@ interface BatchGetResponse {
   }
 }
 
-function cellString(row: string[], index: number, fallback = ''): string {
-  const val = row[index]
-  return typeof val === 'string' ? val.trim() : fallback
-}
-
 function parseTeamCoachRole(value: string): SheetTeamCoachInput['role'] {
   if (value === 'owner' || value === 'editor') return value
   return 'viewer'
 }
 
-function normalizeMacrocycleId(value: string): string {
-  return value
-}
-
-function normalizeMesocycleId(value: string): string {
-  return value
-}
-
-function normalizeTrainingBlockId(value: string): string {
-  return value
-}
-
-function normalizeMicrocycleId(value: string): string {
-  const legacyMatch = value.match(/^MIC(\d{4})$/)
-  return legacyMatch ? `MIC${legacyMatch[1].padStart(6, '0')}` : value
-}
-
 function parseFrequency(value: number): Frequency {
   return value === 2 || value === 3 ? value : 1
-}
-
-function cellNumber(row: string[], index: number, fallback = 0): number {
-  const raw = cellString(row, index)
-  if (!raw) return fallback
-  // Sheets returns formatted values: Spanish locales show decimals with a comma ("4,5").
-  const parsed = Number(raw.replace(',', '.'))
-  return Number.isFinite(parsed) ? parsed : fallback
 }
 
 function splitPipeList(raw: string): string[] {
@@ -708,54 +431,67 @@ function splitPipeList(raw: string): string[] {
     .filter(Boolean)
 }
 
-function warnInvalidWeekCell(column: string, raw: string): void {
-  console.warn(`[sheets-db] Celda ignorada en ${column}: ${raw.slice(0, 80)}`)
-}
+type HeaderRow = Record<string, string>
 
-function parseWeekDoses(raw: string): Record<number, string> | undefined {
-  if (!raw.trim()) return undefined
-  let value: unknown
-  try {
-    value = JSON.parse(raw)
-  } catch {
-    warnInvalidWeekCell('week_doses_json', raw)
-    return undefined
-  }
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    warnInvalidWeekCell('week_doses_json', raw)
-    return undefined
-  }
-  const entries = Object.entries(value).filter(([week, dose]) =>
-    /^\d+$/.test(week) && typeof dose === 'string' && dose.trim().length > 0,
+/** Turns the rows of a tab read from A1 into records keyed by lower-cased header name. */
+export function rowsByHeader(rows: string[][]): HeaderRow[] {
+  const [header = [], ...body] = rows
+  const keys = header.map((cell) => (typeof cell === 'string' ? cell.trim().toLowerCase() : ''))
+  return body.map((row) =>
+    Object.fromEntries(
+      keys.flatMap((key, index) =>
+        key ? [[key, typeof row[index] === 'string' ? row[index].trim() : '']] : [],
+      ),
+    ),
   )
-  return entries.length ? Object.fromEntries(entries.map(([week, dose]) => [Number(week), dose as string])) : undefined
 }
 
-function parseWeekNumbers(raw: string): number[] | undefined {
-  if (!raw.trim()) return undefined
-  let value: unknown
-  try {
-    value = JSON.parse(raw)
-  } catch {
-    warnInvalidWeekCell('week_numbers_json', raw)
-    return undefined
-  }
-  // A single week typed by hand in the sheet (e.g. "19") is read as [19].
-  const list = typeof value === 'number' ? [value] : value
-  if (!Array.isArray(list)) {
-    warnInvalidWeekCell('week_numbers_json', raw)
-    return undefined
-  }
-  const weeks = list.filter((week): week is number => Number.isInteger(week) && week > 0)
-  return weeks.length ? weeks : undefined
+function fieldNumber(record: HeaderRow, key: string, fallback = 0): number {
+  const raw = record[key] ?? ''
+  if (!raw) return fallback
+  const parsed = Number(raw.replace(',', '.'))
+  return Number.isFinite(parsed) ? parsed : fallback
 }
 
-function splitCommaStrings(raw: string): string[] {
-  if (!raw.trim()) return []
-  return raw
-    .split(',')
-    .map((item) => item.trim())
-    .filter(Boolean)
+/** Parses the `plan` tab; rows without id, exercise, mesocycle or a valid A/B section are skipped. */
+export function parsePlanRows(rows: string[][]): PlanItemRecord[] {
+  return rowsByHeader(rows).flatMap((record) => {
+    const section = (record.seccion ?? '').toUpperCase()
+    const mesocycleOrder = fieldNumber(record, 'mesociclo')
+    if (!record.id || !record.ejercicio_id || mesocycleOrder < 1 || (section !== 'A' && section !== 'B')) {
+      if (Object.values(record).some(Boolean)) {
+        console.warn(`[sheets-db] Fila de plan ignorada: ${JSON.stringify(record).slice(0, 120)}`)
+      }
+      return []
+    }
+    return [{
+      id: record.id,
+      mesocycleOrder,
+      block: record.bloque ?? '',
+      section,
+      category: record.categoria ?? '',
+      itemNumber: fieldNumber(record, 'numero_ejercicio', 1),
+      exerciseId: record.ejercicio_id,
+      description: record.descripcion ?? '',
+      load: record.carga ?? '',
+      seconds: fieldNumber(record, 'tiempo'),
+    }]
+  })
+}
+
+/** Parses the `ejercicios` tab; rows without ejercicio_id are skipped. */
+export function parseEjerciciosRows(rows: string[][]): ExerciseRecord[] {
+  return rowsByHeader(rows).flatMap((record) =>
+    record.ejercicio_id
+      ? [{
+          id: record.ejercicio_id,
+          name: record.nombre ?? '',
+          tips: [record.tip_01, record.tip_02, record.tip_03].filter((tip): tip is string => Boolean(tip)),
+          easier: record.progresion_facil ?? '',
+          harder: record.progresion_dificil ?? '',
+        }]
+      : [],
+  )
 }
 
 function parseAgeCategory(raw: string): AgeCategory {
@@ -785,31 +521,6 @@ function parseTrainingDay(raw: string): TrainingDay {
     return raw
   }
   return 'dia1'
-}
-
-function parseHomeCode(raw: string): 'A' | 'B' | 'C' {
-  if (raw === 'A' || raw === 'B' || raw === 'C') {
-    return raw
-  }
-  return 'A'
-}
-
-function parsePlayersCell(raw: string, teamOffset = 0): SheetPlayerInput[] {
-  return splitPipeList(raw).map((entry, index) => {
-    const colonIdx = entry.indexOf(':')
-    if (colonIdx > 0) {
-      const id = entry.slice(0, colonIdx).trim()
-      const name = entry.slice(colonIdx + 1).trim()
-      return {
-        id: id || `JUG${String(teamOffset + index + 1).padStart(4, '0')}`,
-        name: name || entry,
-      }
-    }
-    return {
-      id: `JUG${String(teamOffset + index + 1).padStart(4, '0')}`,
-      name: entry,
-    }
-  })
 }
 
 async function isSheetEmpty(
@@ -851,7 +562,7 @@ async function fetchRowsByTab(
 
   const params = new URLSearchParams()
   for (const range of rangesToRead) {
-    params.append('ranges', sheetDataRange(range.title))
+    params.append('ranges', sheetRangeWithHeader(range.title))
   }
 
   const url = `${baseUrl}/values:batchGet?${params.toString()}`
@@ -880,273 +591,149 @@ async function fetchRowsByTab(
   return rowsByTab
 }
 
-function parseCatalogTables(rowsByTab: Map<string, string[][]>): TrainingCatalogTables {
-  const macrocycleRows = rowsByTab.get(SHEET_TITLES.macrocycles) || []
-  const parsedMacrocycles: MacrocycleRecord[] = macrocycleRows.length
-    ? macrocycleRows.map((row) => ({
-        id: normalizeMacrocycleId(cellString(row, 0)),
-        name: cellString(row, 1),
-        ageCategory: parseAgeCategory(cellString(row, 2)),
-        totalWeeks: cellNumber(row, 3, 18),
-      }))
-    : []
+const field = (record: HeaderRow, key: string, fallback = ''): string => record[key] || fallback
 
-  const mesocycleRows = rowsByTab.get(SHEET_TITLES.mesocycles) || []
-  const parsedMesocycles: MesocycleRecord[] = mesocycleRows.length
-    ? mesocycleRows.map((row) => ({
-        id: normalizeMesocycleId(cellString(row, 0)),
-        macrocycleId: normalizeMacrocycleId(cellString(row, 1)),
-        phaseOrder: cellNumber(row, 2, 1),
-        type: parsePhaseType(cellString(row, 3)),
-        name: cellString(row, 4),
-        weekStart: cellNumber(row, 5, 1),
-        weekEnd: cellNumber(row, 6, 1),
-        objective: cellString(row, 7),
-        load: cellNumber(row, 8, 0),
-      }))
-    : []
+/** Level mix of a phase from its three percent columns; undefined unless all three are numbers. */
+function parseLevelMix(record: HeaderRow): MesocycleRecord['levelMix'] {
+  const cells = ['level_0_pct', 'level_1_2_pct', 'level_3_4_pct'].map((key) => field(record, key).trim())
+  if (cells.some((cell) => !cell)) return undefined
+  const values = cells.map((cell) => Number(cell.replace('%', '').replace(',', '.')))
+  if (values.some((value) => !Number.isFinite(value))) return undefined
+  const [level0, level12, level34] = values as [number, number, number]
+  return { level0, level12, level34 }
+}
 
-  const mesocycleSessionRows = rowsByTab.get(SHEET_TITLES.mesocycleSessions) || []
-  const parsedMesocycleSessions: MesocycleSessionRecord[] = mesocycleSessionRows.length
-    ? mesocycleSessionRows.map((row) => ({
-        id: cellString(row, 0),
-        mesocycleId: normalizeMesocycleId(cellString(row, 1)),
-        day: parseTrainingDay(cellString(row, 2)),
-        order: cellNumber(row, 3, 1),
-        name: cellString(row, 4),
-        focus: cellString(row, 5),
-        totalMinutes: cellNumber(row, 6, 40),
-      }))
-    : []
+export function parseCatalogTables(rowsByTab: Map<string, string[][]>): TrainingCatalogTables {
+  const records = (title: string) => rowsByHeader(rowsByTab.get(title) || [])
 
-  const trainingBlockRows = rowsByTab.get(SHEET_TITLES.trainingBlocks) || []
-  const parsedTrainingBlocks: TrainingBlockRecord[] = trainingBlockRows.length
-    ? trainingBlockRows.map((row) => ({
-        id: normalizeTrainingBlockId(cellString(row, 0)),
-        sessionId: cellString(row, 1),
-        blockOrder: cellNumber(row, 2, 1),
-        name: cellString(row, 3),
-        minutes: cellNumber(row, 4, 8),
-        format: cellString(row, 5),
-      }))
-    : []
+  const macrocycles: MacrocycleRecord[] = records(SHEET_TITLES.planTemplates).map((record) => ({
+    id: field(record, 'id'),
+    name: field(record, 'name'),
+    ageCategory: parseAgeCategory(field(record, 'age_category')),
+    totalWeeks: fieldNumber(record, 'total_weeks', 18),
+  })).filter((item) => item.id)
 
-  const weekDosesByBlockExerciseId = new Map<string, Record<number, string>>()
-  for (const row of rowsByTab.get(SHEET_TITLES.blockExerciseDoses) || []) {
-    const blockExerciseId = cellString(row, 0)
-    const week = cellNumber(row, 1, 0)
-    const dose = cellString(row, 2)
-    if (!blockExerciseId || week <= 0 || !dose) continue
-    const weekDoses = weekDosesByBlockExerciseId.get(blockExerciseId) ?? {}
-    weekDoses[week] = dose
-    weekDosesByBlockExerciseId.set(blockExerciseId, weekDoses)
-  }
+  const mesocycles: MesocycleRecord[] = records(SHEET_TITLES.planPhases).map((record) => ({
+    id: field(record, 'id'),
+    macrocycleId: field(record, 'plan_template_id'),
+    phaseOrder: fieldNumber(record, 'phase_order', 1),
+    type: parsePhaseType(field(record, 'type')),
+    name: field(record, 'name'),
+    weekStart: fieldNumber(record, 'week_start', 1),
+    weekEnd: fieldNumber(record, 'week_end', 1),
+    objective: field(record, 'objective'),
+    load: fieldNumber(record, 'load', 0),
+    levelMix: parseLevelMix(record),
+  })).filter((item) => item.id)
 
-  const blockExerciseRows = rowsByTab.get(SHEET_TITLES.blockExercises) || []
-  const parsedSheetBlockExercises: BlockExerciseRecord[] = blockExerciseRows.length
-    ? blockExerciseRows.map((row) => {
-        const id = cellString(row, 0)
-        return {
-          id,
-          blockId: normalizeTrainingBlockId(cellString(row, 1)),
-          exerciseId: cellString(row, 2),
-          itemOrder: cellNumber(row, 3, 1),
-          weekDoses: weekDosesByBlockExerciseId.get(id) ?? {},
-        }
-      })
-    : []
-  const parsedBlockExercises: BlockExerciseRecord[] = parsedSheetBlockExercises
-
-  const exerciseRows = rowsByTab.get(SHEET_TITLES.exercises) || []
-  const parsedExercises: ExerciseRecord[] = exerciseRows.length
-    ? exerciseRows.map((row) => ({
-        id: cellString(row, 0),
-        name: cellString(row, 1),
-        movementLevel: cellString(row, 2),
-        movementArea: cellString(row, 3),
-        material: cellString(row, 4),
-        how: [cellString(row, 5), cellString(row, 6), cellString(row, 7)].filter(Boolean),
-        cue: cellString(row, 8),
-        errors: splitPipeList(cellString(row, 9)),
-        easier: cellString(row, 10),
-        harder: cellString(row, 11),
-      }))
-    : []
-
-  const homeRows = rowsByTab.get(SHEET_TITLES.homeSessions) || []
-  const parsedHomeSessions: HomeSessionRecord[] = homeRows.length
-    ? homeRows.map((row) => ({
-        id: cellString(row, 0),
-        macrocycleId: normalizeMacrocycleId(cellString(row, 1)),
-        code: parseHomeCode(cellString(row, 2)),
-        name: cellString(row, 3),
-        minutes: cellNumber(row, 4, 20),
-        format: cellString(row, 5),
-        exerciseId: cellString(row, 6),
-        doseHoliday1: cellString(row, 7),
-        weekNumbers: parseWeekNumbers(cellString(row, 8)),
-        weekDoses: parseWeekDoses(cellString(row, 9)),
-      }))
-    : []
-
-  const testRows = rowsByTab.get(SHEET_TITLES.tests) || []
-  const parsedTests: TestRecord[] = testRows.length
-    ? testRows.map((row) => ({
-        id: cellString(row, 0),
-        macrocycleId: normalizeMacrocycleId(cellString(row, 1)),
-        testOrder: cellNumber(row, 2, 1),
-        name: cellString(row, 3),
-        protocol: cellString(row, 4),
-        milestoneWeeks: splitPipeList(cellString(row, 5)),
-      }))
-    : []
+  const tests: TestRecord[] = records(SHEET_TITLES.planTests).map((record) => ({
+    id: field(record, 'id'),
+    macrocycleId: field(record, 'plan_template_id'),
+    testOrder: fieldNumber(record, 'test_order', 1),
+    name: field(record, 'name'),
+    protocol: field(record, 'protocol'),
+    milestoneWeeks: splitPipeList(field(record, 'milestone_weeks')),
+  })).filter((item) => item.id)
 
   return {
-    macrocycles: parsedMacrocycles,
-    mesocycles: parsedMesocycles,
-    mesocycleSessions: parsedMesocycleSessions,
-    trainingBlocks: parsedTrainingBlocks,
-    blockExercises: parsedBlockExercises,
-    exercises: parsedExercises,
-    homeSessions: parsedHomeSessions,
-    tests: parsedTests,
+    macrocycles,
+    mesocycles,
+    planItems: parsePlanRows(rowsByTab.get(SHEET_TITLES.plan) || []),
+    exercises: parseEjerciciosRows(rowsByTab.get(SHEET_TITLES.ejercicios) || []),
+    tests,
   }
 }
 
-function parseOperationalTables(rowsByTab: Map<string, string[][]>): SheetsDatabaseSnapshot['operational'] {
-  const coachRows = rowsByTab.get(SHEET_TITLES.coaches) || []
-  const parsedCoaches: SheetCoachInput[] = coachRows.length
-    ? coachRows.map((row) => ({
-        id: cellString(row, 0, 'ENT0001'),
-        name: cellString(row, 1, 'Entrenador'),
-        role: cellString(row, 2) === 'admin' ? 'admin' : 'coach',
-      }))
-    : []
+/** Parses the operational tabs, each read with its header row, by column name. */
+export function parseOperationalTables(rowsByTab: Map<string, string[][]>): SheetsDatabaseSnapshot['operational'] {
+  const records = (title: string) => rowsByHeader(rowsByTab.get(title) || [])
 
-  const teamRows = rowsByTab.get(SHEET_TITLES.teams) || []
-  const parsedTeams: SheetTeamInput[] = teamRows.map((row) => {
-    const statusCell = cellString(row, 3)
-    const status: 'active' | 'archived' =
-      statusCell === 'archived' ? 'archived' : 'active'
-    return {
-      id: cellString(row, 0),
-      name: cellString(row, 1),
-      club: cellString(row, 2),
-      status,
-    }
-  })
+  const coaches: SheetCoachInput[] = records(SHEET_TITLES.coaches).map((record) => ({
+    id: field(record, 'id'),
+    name: field(record, 'name', 'Entrenador'),
+    role: field(record, 'role') === 'admin' ? 'admin' as const : 'coach' as const,
+  })).filter((coach) => coach.id)
 
-  const teamCoachRows = rowsByTab.get(SHEET_TITLES.teamCoaches) || []
-  const parsedTeamCoaches: SheetTeamCoachInput[] = teamCoachRows.map((row) => ({
-    id: cellString(row, 0),
-    teamId: cellString(row, 1),
-    coachId: cellString(row, 2),
-    role: parseTeamCoachRole(cellString(row, 3)),
+  const teams: SheetTeamInput[] = records(SHEET_TITLES.teams).map((record) => ({
+    id: field(record, 'id'),
+    name: field(record, 'name'),
+    club: field(record, 'club'),
+    status: field(record, 'status') === 'archived' ? 'archived' as const : 'active' as const,
+  })).filter((team) => team.id)
+
+  const teamCoaches: SheetTeamCoachInput[] = records(SHEET_TITLES.teamCoaches).map((record) => ({
+    id: field(record, 'id'),
+    teamId: field(record, 'team_id'),
+    coachId: field(record, 'coach_id'),
+    role: parseTeamCoachRole(field(record, 'role')),
   })).filter((membership) => membership.id && membership.teamId && membership.coachId)
 
-  const playerRows = rowsByTab.get(SHEET_TITLES.players) || []
-  const parsedPlayers: SheetPlayerInput[] = playerRows.map((row) => ({
-    id: cellString(row, 0), name: cellString(row, 1),
+  const players: SheetPlayerInput[] = records(SHEET_TITLES.players).map((record) => ({
+    id: field(record, 'id'),
+    name: field(record, 'name'),
   })).filter((player) => player.id && player.name)
-  const membershipRows = rowsByTab.get(SHEET_TITLES.teamPlayers) || []
-  const parsedTeamPlayers: SheetTeamPlayerInput[] = membershipRows.map((row) => ({
-    id: cellString(row, 0), teamId: cellString(row, 1), playerId: cellString(row, 2),
-    status: cellString(row, 3) === 'inactive' ? 'inactive' : 'active',
+
+  const teamPlayers: SheetTeamPlayerInput[] = records(SHEET_TITLES.teamPlayers).map((record) => ({
+    id: field(record, 'id'),
+    teamId: field(record, 'team_id'),
+    playerId: field(record, 'player_id'),
+    status: field(record, 'status') === 'inactive' ? 'inactive' as const : 'active' as const,
   })).filter((membership) => membership.id && membership.teamId && membership.playerId)
 
-  // Legacy `equipos.players` data is read once and projected into the normalized
-  // tables when the new tabs have not yet been written to the spreadsheet.
-  const legacyPlayersByTeam = teamRows.map((row, index) => ({
-    teamId: parsedTeams[index]?.id || '',
-    players: parsePlayersCell(
-      cellString(row, 4) === 'active' || cellString(row, 4) === 'archived'
-        ? cellString(row, 6)
-        : cellString(row, 5),
-      index * 1000,
-    ),
-  }))
-  const legacyPlayers = legacyPlayersByTeam.flatMap((item) => item.players)
-  // Mixed migrations are expected while Sheets is being upgraded. Merge both
-  // representations and let the normalized table win for duplicate IDs.
-  const uniquePlayers = Array.from(
-    new Map([...legacyPlayers, ...parsedPlayers].map((player) => [player.id, player])).values(),
-  )
-  const legacyTeamPlayers = legacyPlayersByTeam.flatMap((item, teamIndex) =>
-    item.players.map((player, playerIndex) => ({ id: `EJU${String(teamIndex * 1000 + playerIndex + 1).padStart(4, '0')}`, teamId: item.teamId, playerId: player.id, status: 'active' as const })),
-  )
-  const validPlayerIds = new Set(uniquePlayers.map((player) => player.id))
-  const validTeamIds = new Set(parsedTeams.map((team) => team.id))
-  const migratedTeamPlayers = Array.from(
-    new Map(
-      [...legacyTeamPlayers, ...parsedTeamPlayers].map((membership) => [
-        `${membership.teamId}:${membership.playerId}`,
-        membership,
-      ]),
-    ).values(),
-  ).filter((membership) => validPlayerIds.has(membership.playerId) && validTeamIds.has(membership.teamId))
-
-  const seasonRows = rowsByTab.get(SHEET_TITLES.seasons) || []
-  const parsedSeasons: SheetSeasonInput[] = seasonRows.map((row) => {
-    const ageCategory = parseAgeCategory(cellString(row, 5))
-    return {
-      id: cellString(row, 0),
-      teamId: cellString(row, 1),
-      macrocycleId: normalizeMacrocycleId(cellString(row, 2)),
-      name: cellString(row, 3),
-      category: cellString(row, 4),
-      ageCategory,
-      startsAt: cellString(row, 7, '2026-10-12'),
-      frequency: parseFrequency(cellNumber(row, 6, 1)),
-      context: cellString(row, 8),
-      status: cellString(row, 9) === 'closed' ? 'closed' : 'active',
-      holidayWeeks: splitCommaStrings(cellString(row, 10)),
-    }
-  })
-
-  const reviewRows = rowsByTab.get(SHEET_TITLES.weeklyReviews) || []
-  const parsedReviews: SheetWeeklyReviewInput[] = reviewRows.map((row) => ({
-    id: cellString(row, 0),
-    seasonId: cellString(row, 1),
-    weekStart: cellString(row, 2),
-    text: cellString(row, 3),
-  }))
-
-  const microcycleRows = rowsByTab.get(SHEET_TITLES.microcycles) || []
-  const parsedMicrocycles: SheetMicrocycleInput[] = microcycleRows.map((row) => ({
-    id: normalizeMicrocycleId(cellString(row, 0)),
-    seasonId: cellString(row, 1),
-    macrocycleId: normalizeMacrocycleId(cellString(row, 2)),
-    mesocycleId: normalizeMesocycleId(cellString(row, 3)),
-    weekNumber: cellNumber(row, 4, 1),
-    weekStart: cellString(row, 5),
-    weekEnd: cellString(row, 6),
-    objective: cellString(row, 7),
-    loadIndex: cellNumber(row, 8, 0),
-    status: parseMicrocycleStatus(cellString(row, 9)),
-    sessionsDone: cellNumber(row, 10, 0),
-  }))
-
-  const seasonSessionRows = rowsByTab.get(SHEET_TITLES.seasonSessions) || []
-  const parsedSeasonSessions: SheetSeasonSessionInput[] = seasonSessionRows.map((row) => ({
-    seasonId: cellString(row, 0),
-    sessionNumber: cellNumber(row, 1, 0),
-    weekNumber: cellNumber(row, 2, 1),
-    day: parseTrainingDay(cellString(row, 3)),
-    mesocycleId: normalizeMesocycleId(cellString(row, 4)),
-    sessionId: cellString(row, 5),
-  }))
-
-  return {
-    coaches: parsedCoaches,
-    teams: parsedTeams,
-    teamCoaches: parsedTeamCoaches,
-    players: uniquePlayers,
-    teamPlayers: migratedTeamPlayers,
-    seasons: parsedSeasons,
-    reviews: parsedReviews,
-    microcycles: parsedMicrocycles,
-    seasonSessions: parsedSeasonSessions,
+  const holidaysBySeason = new Map<string, string[]>()
+  for (const record of records(SHEET_TITLES.seasonHolidays)) {
+    const seasonId = field(record, 'season_id')
+    const weekStart = field(record, 'week_start')
+    if (!seasonId || !weekStart) continue
+    holidaysBySeason.set(seasonId, [...(holidaysBySeason.get(seasonId) ?? []), weekStart])
   }
+
+  const seasons: SheetSeasonInput[] = records(SHEET_TITLES.seasons).map((record) => {
+    const id = field(record, 'id')
+    return {
+      id,
+      teamId: field(record, 'team_id'),
+      macrocycleId: field(record, 'plan_template_id'),
+      name: field(record, 'name'),
+      ageCategory: parseAgeCategory(field(record, 'age_category')),
+      startsAt: field(record, 'starts_at', '2026-10-12'),
+      frequency: parseFrequency(fieldNumber(record, 'frequency', 1)),
+      context: field(record, 'context'),
+      status: field(record, 'status') === 'closed' ? 'closed' as const : 'active' as const,
+      holidayWeeks: [...new Set(holidaysBySeason.get(id) ?? [])].sort(),
+    }
+  }).filter((season) => season.id)
+
+  const microcycles: SheetMicrocycleInput[] = records(SHEET_TITLES.seasonWeeks).map((record) => ({
+    id: field(record, 'id'),
+    seasonId: field(record, 'season_id'),
+    mesocycleId: field(record, 'plan_phase_id'),
+    weekNumber: fieldNumber(record, 'week_number', 1),
+    weekStart: field(record, 'week_start'),
+    weekEnd: field(record, 'week_end'),
+    status: parseMicrocycleStatus(field(record, 'status')),
+  })).filter((week) => week.id && week.seasonId)
+
+  const seasonSessions: SheetSeasonSessionInput[] = records(SHEET_TITLES.seasonSessions).map((record) => ({
+    id: field(record, 'id'),
+    seasonId: field(record, 'season_id'),
+    sessionNumber: fieldNumber(record, 'session_number', 0),
+    weekNumber: fieldNumber(record, 'week_number', 1),
+    day: parseTrainingDay(field(record, 'day')),
+    mesocycleId: field(record, 'plan_phase_id'),
+    sessionId: field(record, 'plan_session_id'),
+    // Rows written before the column existed read back with no section chosen.
+    section: parsePlanSection(field(record, 'section')),
+    doneAt: field(record, 'done_at'),
+  })).filter((session) => session.id && session.seasonId)
+
+  const reviews: SheetWeeklyReviewInput[] = records(SHEET_TITLES.weeklyReviews).map((record) => ({
+    id: field(record, 'id'),
+    seasonWeekId: field(record, 'season_week_id'),
+    text: field(record, 'text'),
+  })).filter((review) => review.id && review.seasonWeekId)
+
+  return { coaches, teams, teamCoaches, players, teamPlayers, seasons, reviews, microcycles, seasonSessions }
 }
 
 export async function readDatabaseFromGoogleSheets(
@@ -1184,8 +771,8 @@ export async function readDatabaseFromGoogleSheets(
 export async function syncTrainingTablesToGoogleSheets(
   credentials: GoogleSheetsCredentials,
   operational?: OperationalTablesPayload,
-  options?: { replaceCatalog?: boolean },
 ): Promise<SyncSheetsResult> {
+  assertOperationalOnly(operational)
   const token = await getGoogleAccessToken(credentials)
   const baseUrl = `https://sheets.googleapis.com/v4/spreadsheets/${credentials.spreadsheetId}`
   const authHeaders = {
@@ -1202,44 +789,12 @@ export async function syncTrainingTablesToGoogleSheets(
     )
   }
 
-  const includeCatalog =
-    operational?.includeCatalog ??
-    !(
-      operational?.coaches ||
-      operational?.teams ||
-      operational?.teamCoaches ||
-      operational?.players ||
-      operational?.teamPlayers ||
-      operational?.seasons ||
-      operational?.reviews ||
-      operational?.microcycles ||
-      operational?.seasonSessions
-    )
-  if (includeCatalog && !operational?.catalog) {
-    throw new Error('Para reemplazar el catálogo hay que enviar una instantánea completa del catálogo.')
-  }
-  if (includeCatalog && !options?.replaceCatalog) {
-    throw new Error('La sustitución del catálogo solo se permite desde la herramienta de mantenimiento local.')
-  }
-  if (operational?.catalog && !includeCatalog) {
-    throw new Error('El catálogo solo puede reemplazarse con includeCatalog=true.')
-  }
-  if (operational?.catalog && [
-    operational.coaches, operational.teams, operational.teamCoaches, operational.players, operational.teamPlayers,
-    operational.seasons, operational.reviews, operational.microcycles, operational.seasonSessions,
-  ].some(value => value !== undefined)) {
-    throw new Error('La sustitución del catálogo debe ejecutarse separada de las tablas operativas.')
-  }
-  const catalogOnly = includeCatalog && operational?.catalog !== undefined && options?.replaceCatalog === true
   const suppliedOperationalTitles = new Set(
     OPERATIONAL_KEY_TITLES
       .filter(([key]) => operational?.[key] !== undefined)
       .map(([, title]) => title),
   )
-  const selectedTableTitles = catalogOnly
-    ? CATALOG_TABLE_TITLES
-    : new Set([...OPERATIONAL_TABLE_TITLES].filter((title) => suppliedOperationalTitles.has(title)))
-  const allTables = buildTrainingSheetTables(operational).filter(table => selectedTableTitles.has(table.title))
+  const allTables = buildOperationalSheetTables(operational).filter(table => suppliedOperationalTitles.has(table.title))
 
   const existingByTitle = new Map<string, number>()
   for (const sheet of metadata.sheets || []) {
@@ -1416,7 +971,7 @@ export async function syncTrainingTablesToGoogleSheets(
   }
 
   const defaultTitle = ['Hoja 1', 'Sheet1'].find((title) => sheetIdsByTitle.has(title))
-  const defaultSheetId = catalogOnly || !defaultTitle ? undefined : sheetIdsByTitle.get(defaultTitle)
+  const defaultSheetId = !defaultTitle ? undefined : sheetIdsByTitle.get(defaultTitle)
   if (
     typeof defaultSheetId === 'number' &&
     defaultTitle &&

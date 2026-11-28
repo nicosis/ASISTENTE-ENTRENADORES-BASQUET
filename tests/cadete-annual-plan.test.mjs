@@ -1,7 +1,19 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { getAnnualPlanWeek, annualSessionBlocks, getAnnualSeasonStart, getCurrentSeasonStart, getAnnualCalendar } from '../app/shared/cadeteAnnualPlan.ts'
+import * as annualPlan from '../app/shared/cadeteAnnualPlan.ts'
 import { alignCadeteCatalog, getCadeteWeeks } from '../app/shared/cadeteCalendar.ts'
+
+const { getAnnualSeasonStart, getCurrentSeasonStart } = annualPlan
+
+// The season periods of the cadete template: preseason, 3 mesocycles and the Christmas and Easter recesses.
+export const seasonPeriods = [
+  { id: 'CAD27-PT', phaseOrder: 0, type: 'training', name: 'Pretemporada', weekStart: 1, weekEnd: 6 },
+  { id: 'CAD27-M1', phaseOrder: 1, type: 'training', name: 'M1', weekStart: 7, weekEnd: 18 },
+  { id: 'CAD27-NAVIDAD', phaseOrder: 0, type: 'holiday', name: 'Navidad', weekStart: 19, weekEnd: 20 },
+  { id: 'CAD27-M2', phaseOrder: 2, type: 'training', name: 'M2', weekStart: 21, weekEnd: 31 },
+  { id: 'CAD27-SEMANA-SANTA', phaseOrder: 0, type: 'holiday', name: 'Semana Santa', weekStart: 32, weekEnd: 32 },
+  { id: 'CAD27-M3', phaseOrder: 3, type: 'training', name: 'M3', weekStart: 33, weekEnd: 42 },
+]
 
 test('starts automatically on the third Monday of August', () => {
   assert.equal(getAnnualSeasonStart(2026), '2026-08-17')
@@ -11,50 +23,39 @@ test('starts automatically on the third Monday of August', () => {
   assert.equal(getCurrentSeasonStart(new Date('2027-08-01T12:00:00Z')), '2027-08-16')
 })
 
-test('builds 42 consecutive weeks from the catalog phases', () => {
-  const weeks = getAnnualCalendar(2026)
-  assert.equal(weeks.length, 42)
-  assert.deepEqual(weeks[0], { week: 1, weekStart: '2026-08-17', kind: 'reunion' })
-  assert.deepEqual(weeks[18], { week: 19, weekStart: '2026-12-21', kind: 'power-speed' })
-  assert.deepEqual(weeks[32], { week: 33, weekStart: '2027-03-29', kind: 'peak' })
-  assert.deepEqual(weeks[41], { week: 42, weekStart: '2027-05-31', kind: 'combine' })
+test('the old 11-phase annual guide is gone: phases come only from plan_phases', () => {
+  for (const name of ['getAnnualPlanWeek', 'getAnnualCalendar', 'annualSessionBlocks']) {
+    assert.equal(name in annualPlan, false, name)
+  }
 })
 
-test('preserves phase loads and week ranges for a 42-week catalog', () => {
-  const bounds = [[1,3],[4,6],[7,10],[11,14],[15,20],[21,24],[25,28],[29,33],[34,37],[38,41],[42,42]]
+test('the season periods with their recesses cover the 42 weeks and pass unchanged', () => {
   const catalog = {
-    macrocycles: [{ id: 'plan', ageCategory: 'cadete', totalWeeks: 42 }],
-    mesocycles: bounds.map(([start, end], index) => ({ id: `phase${index}`, macrocycleId: 'plan', phaseOrder: index + 1, weekStart: start, weekEnd: end, type: 'training', load: 6 })),
-    mesocycleSessions: [{ id: 'session', mesocycleId: 'phase0' }],
+    macrocycles: [{ id: 'CAD27', ageCategory: 'cadete', totalWeeks: 42 }],
+    mesocycles: seasonPeriods.map((phase) => ({ ...phase, macrocycleId: 'CAD27', objective: '', load: 7 })),
+    planItems: [],
   }
-  const result = alignCadeteCatalog(catalog, '2026-08-17')
+  const result = alignCadeteCatalog(catalog, '2026-08-17', ['2026-12-21', '2026-12-28', '2027-03-22'])
   assert.deepEqual(result.mesocycles, catalog.mesocycles)
   assert.equal(result.macrocycles[0].totalWeeks, 42)
 })
 
-test('annual calendar identifies holidays and ends with the final combine', () => {
-  const weeks = getCadeteWeeks('2026-08-17', [], true)
-  assert.equal(weeks.length, 42)
-  assert.deepEqual([19, 20, 33].map(week => weeks[week - 1].holiday), [false, false, false])
-  assert.equal(weeks[41].weekStart, '2027-05-31')
-  assert.equal(weeks[3].rest, false)
-})
-
-test('maps the 42 model weeks to the phases and special weeks in the guide', () => {
-  assert.deepEqual([1, 3, 4, 6, 7, 10, 11, 14, 15, 20, 21, 24, 25, 28, 29, 33, 34, 37, 38, 41, 42].map((week) => getAnnualPlanWeek(week).kind), [
-    'reunion', 'reunion', 'construction', 'construction', 'base-strength', 'base-strength',
-    'strength-power', 'strength-power', 'power-speed', 'power-speed',
-    'return-strength', 'return-strength', 'reactive-power', 'reactive-power', 'peak', 'peak',
-    'transfer', 'transfer', 'finals', 'finals', 'combine',
-  ])
-  for (const week of [0, 43, 1.5, NaN]) assert.throws(() => getAnnualPlanWeek(week))
-})
-
-test('sets the four block durations to 25 minutes for each training day', () => {
-  assert.deepEqual(annualSessionBlocks.dia1, [5, 5, 12, 3])
-  assert.deepEqual(annualSessionBlocks.dia2, [5, 6, 9, 5])
-  assert.deepEqual(annualSessionBlocks.dia3, [5, 7, 5, 8])
-  for (const durations of Object.values(annualSessionBlocks)) {
-    assert.equal(durations.reduce((total, minutes) => total + minutes, 0), 25)
+test('a gap between periods is still rejected', () => {
+  const catalog = {
+    macrocycles: [{ id: 'CAD27', ageCategory: 'cadete', totalWeeks: 42 }],
+    mesocycles: seasonPeriods
+      .filter((phase) => phase.type !== 'holiday')
+      .map((phase) => ({ ...phase, macrocycleId: 'CAD27', objective: '', load: 7 })),
+    planItems: [],
   }
+  assert.throws(() => alignCadeteCatalog(catalog, '2026-08-17'), /42 semanas sin huecos/)
+})
+
+test('the 42-week calendar labels weeks with the new periods; recesses stay with the period before', () => {
+  const weeks = getCadeteWeeks('2026-08-17', ['2026-12-21', '2026-12-28', '2027-03-22'], true)
+  assert.equal(weeks.length, 42)
+  const periodOf = (week) => weeks[week - 1].period
+  assert.deepEqual([1, 6, 7, 18, 19, 20, 21, 31, 32, 33, 42].map(periodOf), ['PT', 'PT', 'M1', 'M1', 'M1', 'M1', 'M2', 'M2', 'M2', 'M3', 'M3'])
+  assert.deepEqual([19, 20, 32, 33].map((week) => weeks[week - 1].holiday), [true, true, true, false])
+  assert.equal(weeks[41].weekStart, '2027-05-31')
 })
