@@ -23,7 +23,8 @@ export function getCadeteWeeks(startDate: string, holidayWeeks: string[] = [], a
       const number = index + 1
       const weekStart = new Date(start.getTime() + index * 7 * 86400000).toISOString().slice(0, 10)
       const holiday = holidayWeeks.includes(weekStart)
-      const period: CadetePeriod = number <= 6 ? 'PT' : number <= 20 ? 'M1' : number <= 33 ? 'M2' : 'M3'
+      // Christmas (S19-S20) stays with M1 and Easter (S32) with M2, the periods they close.
+      const period: CadetePeriod = number <= 6 ? 'PT' : number <= 20 ? 'M1' : number <= 32 ? 'M2' : 'M3'
       return { weekStart, period, holiday, rest: holiday }
     })
     if (holidayWeeks.some(holiday => !weeks.some(week => week.weekStart === holiday))) {
@@ -59,7 +60,10 @@ export function alignCadeteCatalog(catalog: TrainingCatalogTables, startDate: st
   const plan = catalog.macrocycles.find(item => item.ageCategory === 'cadete')
   if (!plan) throw new Error('No hay un macrociclo de cadete en Sheets.')
   const weeks = getCadeteWeeks(startDate, holidayWeeks, plan.totalWeeks === 42)
-  const phases = catalog.mesocycles.filter(item => item.macrocycleId === plan.id).sort((a, b) => a.phaseOrder - b.phaseOrder)
+  // Preseason and recesses share phase order 0, so phases are ordered by their first week.
+  const phases = catalog.mesocycles
+    .filter(item => item.macrocycleId === plan.id)
+    .sort((a, b) => a.weekStart - b.weekStart || a.phaseOrder - b.phaseOrder)
   if (plan.totalWeeks === 42) {
     let nextWeek = 1
     for (const phase of phases) {

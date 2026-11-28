@@ -121,7 +121,6 @@ export function useTrainingPlan(
     currentPhase.value.id && currentPhase.value.type === 'training' && trainingDataStatus.value.available
       ? getWeeklySessionsForMesocycle(
           currentPhase.value,
-          currentWeekContext.value.weekNumber,
           config.value.frequency,
           catalog.value,
         )

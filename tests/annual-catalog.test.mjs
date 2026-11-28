@@ -1,6 +1,24 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buildOperationalSheetTables, parseOperationalTables, syncTrainingTablesToGoogleSheets } from '../server/utils/googleSheets.ts'
+import { buildOperationalSheetTables, parseCatalogTables, parseOperationalTables, syncTrainingTablesToGoogleSheets } from '../server/utils/googleSheets.ts'
+
+test('plan_phases reads phase order 0 and the level mix (0 · I-II · III-IV) of each period', () => {
+  const header = ['id', 'plan_template_id', 'phase_order', 'type', 'name', 'week_start', 'week_end', 'objective', 'load', 'level_0_pct', 'level_1_2_pct', 'level_3_4_pct']
+  const tabs = new Map([
+    ['plan_templates', [['id', 'name', 'age_category', 'total_weeks'], ['CAD27', 'Plan', 'cadete', '42']]],
+    ['plan_phases', [
+      header,
+      ['CAD27-PT', 'CAD27', '0', 'training', 'Pretemporada', '1', '6', 'Volver, medir y construir la base. Aprender la técnica.', '5', '35', '45', '20'],
+      ['CAD27-NAVIDAD', 'CAD27', '0', 'holiday', 'Navidad', '19', '20', '', '0', '', '', ''],
+    ]],
+  ])
+  const [preseason, christmas] = parseCatalogTables(tabs).mesocycles
+  assert.equal(preseason.phaseOrder, 0)
+  assert.equal(preseason.type, 'training')
+  assert.deepEqual(preseason.levelMix, { level0: 35, level12: 45, level34: 20 })
+  assert.equal(christmas.type, 'holiday')
+  assert.equal(christmas.levelMix, undefined)
+})
 
 const credentials = { spreadsheetId: 'unused', clientEmail: 'unused', privateKey: 'unused' }
 
@@ -49,8 +67,8 @@ const operational = {
     weekStart: '2026-08-17', weekEnd: '2026-08-23', status: 'planned',
   }],
   seasonSessions: [
-    { id: 'TEM0001-S001', seasonId: 'TEM0001', sessionNumber: 1, weekNumber: 1, day: 'dia1', mesocycleId: 'CAD27-MES01', sessionId: 'CAD27-MES01-A', doneAt: '2026-08-17T18:00:00.000Z' },
-    { id: 'TEM0001-S002', seasonId: 'TEM0001', sessionNumber: 2, weekNumber: 1, day: 'dia2', mesocycleId: 'CAD27-MES01', sessionId: 'CAD27-MES01-A', doneAt: '' },
+    { id: 'TEM0001-S001', seasonId: 'TEM0001', sessionNumber: 1, weekNumber: 1, day: 'dia1', mesocycleId: 'CAD27-MES01', sessionId: 'CAD27-MES01-B', section: 'B', doneAt: '2026-08-17T18:00:00.000Z' },
+    { id: 'TEM0001-S002', seasonId: 'TEM0001', sessionNumber: 2, weekNumber: 1, day: 'dia2', mesocycleId: 'CAD27-MES01', sessionId: '', section: '', doneAt: '' },
   ],
   reviews: [{ id: 'OBS0001', seasonWeekId: 'MIC000001', text: 'Buena semana' }],
 }
@@ -66,8 +84,18 @@ test('season tabs use the new columns: no category, no copied phase data, sessio
   assert.deepEqual(tables.get('season_holidays').headers, ['season_id', 'week_start'])
   assert.deepEqual(tables.get('season_holidays').rows, [['TEM0001', '2026-12-21'], ['TEM0001', '2026-12-28']])
   assert.deepEqual(tables.get('season_weeks').headers, ['id', 'season_id', 'week_number', 'week_start', 'week_end', 'plan_phase_id', 'status'])
-  assert.deepEqual(tables.get('season_sessions').headers, ['id', 'season_id', 'session_number', 'week_number', 'day', 'plan_phase_id', 'plan_session_id', 'done_at'])
+  assert.deepEqual(tables.get('season_sessions').headers, ['id', 'season_id', 'session_number', 'week_number', 'day', 'plan_phase_id', 'plan_session_id', 'done_at', 'section'])
+  assert.deepEqual(tables.get('season_sessions').rows.map((row) => row.slice(-2)), [['2026-08-17T18:00:00.000Z', 'B'], ['', '']])
   assert.deepEqual(tables.get('weekly_reviews').headers, ['id', 'season_week_id', 'text'])
+})
+
+test('season_sessions written before the section column read back with no section chosen', () => {
+  const tabs = asSheetTabs(operational)
+  const [headers, ...rows] = tabs.get('season_sessions')
+  const keep = headers.map((header, index) => [header, index]).filter(([header]) => header !== 'section').map(([, index]) => index)
+  tabs.set('season_sessions', [keep.map((index) => headers[index]), ...rows.map((row) => keep.map((index) => row[index]))])
+  const parsed = parseOperationalTables(tabs).seasonSessions
+  assert.deepEqual(parsed.map((row) => [row.sessionId, row.section]), [['CAD27-MES01-B', ''], ['', '']])
 })
 
 test('operational tabs round-trip through Sheets, read by column name', () => {

@@ -9,7 +9,11 @@ import {
 import { isoToSpanishDate, spanishDateToIso } from "~/shared/spanishDate";
 import { categoryLabelFor } from "~/composables/useCoachStorage";
 import { phaseColorFor, phaseWeekNumbers } from "~/shared/phaseColors";
-import { mesocycleLabel, planSectionForWeek } from "~/shared/planSection";
+import {
+  mesocycleLabel,
+  phaseKindLabel,
+  planSectionLabel,
+} from "~/shared/planSection";
 
 /** Category label of a team's active season (seasons store only age_category). */
 function activeSeasonLabelFor(teamId: string): string {
@@ -54,6 +58,8 @@ const {
   hydratedPreviewSession,
   currentWeekNumber,
   selectedDay,
+  selectedSection,
+  activeWeekChosenSections,
   displayedWeekStart,
   isCadeteHoliday,
   isHolidayWeek,
@@ -102,6 +108,14 @@ const {
   generateSession,
   refreshDatabaseFromSheets,
 } = useCoachWorkspace();
+
+/** The season can be browsed (annual view, tests, roster) even while a phase has no plan rows yet, like the preseason. */
+const canBrowseSeason = computed(
+  () =>
+    trainingDataStatus.value.available ||
+    ("code" in trainingDataStatus.value &&
+      trainingDataStatus.value.code === "pending-plan"),
+);
 
 const lastSyncedLabel = computed(() => {
   if (!lastSyncedAt.value) return "";
@@ -855,7 +869,13 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
         </progress>
       </section>
 
-      <section v-if="!trainingDataStatus.available" class="panel-box">
+      <section
+        v-if="
+          !trainingDataStatus.available &&
+          (activeTeamTab === 'week' || !canBrowseSeason)
+        "
+        class="panel-box"
+      >
         <template v-if="trainingDataStatus.code === 'pending-plan'">
           <p class="eyebrow">PLAN PENDIENTE · SEMANA {{ currentWeekNumber }}</p>
           <h2>Plan pendiente de confirmar</h2>
@@ -892,7 +912,7 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
 
       <!-- Navegación de pestañas locales -->
       <nav
-        v-if="trainingDataStatus.available"
+        v-if="canBrowseSeason"
         class="subtabs"
         aria-label="Vistas del macrociclo"
       >
@@ -932,10 +952,7 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
           <div>
             <p class="eyebrow">
               SEMANA {{ currentWeekNumber }} DE {{ activePlan.totalWeeks }} ·
-              MESOCICLO {{ currentPhase.phaseOrder
-              }}<template v-if="isTrainingWeek">
-                · SECCIÓN {{ planSectionForWeek(currentWeekNumber, currentPhase) }}</template
-              >
+              {{ phaseKindLabel(currentPhase).toUpperCase() }}
             </p>
             <h2>{{ currentPhase.name }}</h2>
             <span>
@@ -1015,22 +1032,38 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
               <span v-else-if="index < doneCount" class="session-state-label"
                 >Hecha</span
               >
-              <h3>{{ item.name }}</h3>
-              <p class="session-focus">{{ item.focus }}</p>
-              <p>
-                <strong>{{ item.totalMinutes }} min</strong>
+              <h3>{{ item.focus }}</h3>
+              <p class="session-focus">
+                <template v-if="activeWeekChosenSections[item.day]">
+                  Elegida:
+                  <strong>{{
+                    planSectionLabel(activeWeekChosenSections[item.day] || "A")
+                  }}</strong>
+                </template>
+                <template v-else>Elige Carga o Afinamiento</template>
               </p>
               <div class="card-actions">
                 <button
-                  class="primary-button"
+                  v-for="variant in item.variants"
+                  :key="variant.section"
+                  :class="
+                    activeWeekChosenSections[item.day] === variant.section
+                      ? 'primary-button'
+                      : 'secondary-button'
+                  "
                   type="button"
+                  :aria-pressed="
+                    activeWeekChosenSections[item.day] === variant.section
+                  "
                   :disabled="loadingSession"
-                  @click="generateSession(item.day)"
+                  @click="generateSession(item.day, variant.section)"
                 >
                   {{
-                    loadingSession && selectedDay === item.day
+                    loadingSession &&
+                    selectedDay === item.day &&
+                    selectedSection === variant.section
                       ? "Preparando…"
-                      : "Ver bloques y ejercicios →"
+                      : `${variant.name} · ${variant.totalMinutes} min →`
                   }}
                 </button>
                 <button
@@ -1090,7 +1123,7 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
 
       <template
         v-else-if="
-          trainingDataStatus.available && activeTeamTab === 'assessments'
+          canBrowseSeason && activeTeamTab === 'assessments'
         "
       >
         <section class="panel-box">
@@ -1108,7 +1141,7 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
       </template>
 
       <template
-        v-else-if="trainingDataStatus.available && activeTeamTab === 'roster'"
+        v-else-if="canBrowseSeason && activeTeamTab === 'roster'"
       >
         <section class="panel-box roster-panel">
           <div class="section-heading">
@@ -1148,7 +1181,7 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
 
       <!-- PESTAÑA 2: ESTRUCTURA ANUAL -->
       <template
-        v-else-if="trainingDataStatus.available && activeTeamTab === 'annual'"
+        v-else-if="canBrowseSeason && activeTeamTab === 'annual'"
       >
         <section class="phases-strip">
           <div class="phases-header">
@@ -1180,13 +1213,20 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
             >
               <div class="phase-row-header">
                 <span class="phase-row-title">
-                  <span class="eyebrow">Mesociclo {{ ph.phaseOrder }}</span>
+                  <span class="eyebrow">{{ phaseKindLabel(ph) }}</span>
                   <strong>{{ ph.name }}</strong>
                   <small>Semanas {{ ph.weekStart }}–{{ ph.weekEnd }}</small>
                 </span>
-                <span class="phase-row-objective">
+                <span v-if="ph.objective" class="phase-row-objective">
                   <span>Objetivo</span>
                   {{ ph.objective }}
+                  <small v-if="ph.levelMix" class="phase-row-levels">
+                    Bloque por niveles (0 · I-II · III-IV):
+                    <strong
+                      >{{ ph.levelMix.level0 }} · {{ ph.levelMix.level12 }} ·
+                      {{ ph.levelMix.level34 }} %</strong
+                    >
+                  </small>
                 </span>
               </div>
               <div class="week-grid" aria-label="Semanas de la fase">
@@ -1210,12 +1250,10 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
                   <span class="week-cell-date">{{
                     annualWeekLabel(weekNumber).replace(/^Semana \d+ · /, "")
                   }}</span>
-                  <span class="week-cell-load"
+                  <span v-if="ph.type !== 'holiday'" class="week-cell-load"
                     >Carga <strong>{{ ph.load }}/10</strong></span
                   >
-                  <span v-if="ph.type === 'training'" class="week-cell-section"
-                    >Sección {{ planSectionForWeek(weekNumber, ph) }}</span
-                  >
+                  <span v-else class="week-cell-load">Receso</span>
                   <span
                     v-if="
                       ph.type === 'training' &&
@@ -1346,8 +1384,8 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
         SESIÓN · {{ session.duration }} MINUTOS TOTALES
       </p>
       <p class="eyebrow">
-        {{ mesocycleLabel(session.phase).toUpperCase() }} · SECCIÓN
-        {{ session.session.section }}
+        {{ mesocycleLabel(session.phase).toUpperCase() }} ·
+        {{ planSectionLabel(session.session.section).toUpperCase() }}
       </p>
       <h1>{{ session.objective }}</h1>
       <p class="session-rationale">{{ session.rationale }}</p>
@@ -2243,6 +2281,9 @@ legend {
   color: var(--muted);
   font-size: 12px;
 }
+.phase-row-levels strong {
+  color: var(--ink);
+}
 .phase-row-objective span {
   color: #5f7491;
   font-size: 10px;
@@ -2286,10 +2327,6 @@ legend {
   line-height: 1.25;
 }
 .week-cell-load,
-.week-cell-section {
-  color: var(--muted);
-  font-size: 11px;
-}
 .week-cell-load strong {
   color: var(--ink);
 }

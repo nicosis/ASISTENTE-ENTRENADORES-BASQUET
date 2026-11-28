@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   getHydratedSession,
+  getMesocycles,
   getTrainingDataStatus,
   getWeeklySessionsForMesocycle,
 } from '../app/shared/training.ts'
@@ -49,10 +50,11 @@ const catalog = {
 
 const params = { ageCategory: 'cadete', macrocycleId: 'CAD27', frequency: 3, day: 'dia2' }
 
-test('a week builds its session from the plan rows of its mesocycle and section', () => {
-  const session = getHydratedSession({ ...params, weekNumber: 2 }, catalog)
+test('a session opens the plan rows of the chosen section: Carga is section A', () => {
+  const session = getHydratedSession({ ...params, weekNumber: 2, section: 'A' }, catalog)
   assert.equal(session.section, 'A')
   assert.equal(session.session.id, 'CAD27-MES01-A')
+  assert.equal(session.session.name, 'Carga')
   assert.equal(session.session.day, 'dia2')
   assert.deepEqual(session.blocks.map((block) => block.name), ['Activa', 'Fuerte'])
   assert.deepEqual(session.blocks[0].items.map((entry) => entry.exerciseId), ['EJ-001', 'EJ-002'])
@@ -63,19 +65,43 @@ test('a week builds its session from the plan rows of its mesocycle and section'
   assert.equal(session.session.totalMinutes, 2)
 })
 
-test('every training day of the week shares the same plan session', () => {
-  const sessions = getWeeklySessionsForMesocycle(catalog.mesocycles[0], 1, 3, catalog)
-  assert.deepEqual(sessions.map((entry) => entry.day), ['dia1', 'dia2', 'dia3'])
-  assert.ok(sessions.every((entry) => entry.id === 'CAD27-MES01-A'))
-  assert.equal(getWeeklySessionsForMesocycle(catalog.mesocycles[0], 1, 2, catalog).length, 2)
+test('Afinamiento opens section B in any week of the mesocycle', () => {
+  const withLongPhase = { ...catalog, mesocycles: [phase(1, 1, 8)] }
+  for (const weekNumber of [1, 2, 3, 4, 5, 8]) {
+    const session = getHydratedSession({ ...params, weekNumber, section: 'B' }, withLongPhase)
+    assert.equal(session.section, 'B')
+    assert.equal(session.session.id, 'CAD27-MES01-B')
+    assert.equal(session.session.name, 'Afinamiento')
+    assert.deepEqual(session.blocks[0].items.map((entry) => entry.exerciseId), ['EJ-004'])
+  }
 })
 
-test('section B rows are used in weeks 3-4 of the mesocycle, then A again', () => {
+test('without a chosen section a session opens Carga, whatever the week', () => {
   const withLongPhase = { ...catalog, mesocycles: [phase(1, 1, 8)] }
-  const session = getHydratedSession({ ...params, weekNumber: 3 }, withLongPhase)
-  assert.equal(session.section, 'B')
-  assert.deepEqual(session.blocks[0].items.map((entry) => entry.exerciseId), ['EJ-004'])
-  assert.equal(getHydratedSession({ ...params, weekNumber: 5 }, withLongPhase).section, 'A')
+  for (const weekNumber of [1, 3, 4, 7]) {
+    assert.equal(getHydratedSession({ ...params, weekNumber }, withLongPhase).section, 'A')
+  }
+})
+
+test('every training day of the week offers Carga and Afinamiento', () => {
+  const sessions = getWeeklySessionsForMesocycle(catalog.mesocycles[0], 3, catalog)
+  assert.deepEqual(sessions.map((entry) => [entry.day, entry.order]), [['dia1', 1], ['dia2', 2], ['dia3', 3]])
+  for (const entry of sessions) {
+    assert.equal(entry.focus, 'Fase 1')
+    assert.deepEqual(entry.variants.map((variant) => [variant.section, variant.name, variant.id, variant.totalMinutes]), [
+      ['A', 'Carga', 'CAD27-MES01-A', 2],
+      ['B', 'Afinamiento', 'CAD27-MES01-B', 1],
+    ])
+    assert.ok(entry.variants.every((variant) => variant.day === entry.day))
+  }
+  assert.equal(getWeeklySessionsForMesocycle(catalog.mesocycles[0], 2, catalog).length, 2)
+})
+
+test('a section without plan rows is left out of the day options', () => {
+  const onlyA = { ...catalog, planItems: catalog.planItems.filter((entry) => entry.section === 'A') }
+  const [first] = getWeeklySessionsForMesocycle(onlyA.mesocycles[0], 1, onlyA)
+  assert.deepEqual(first.variants.map((variant) => variant.section), ['A'])
+  assert.throws(() => getHydratedSession({ ...params, weekNumber: 1, section: 'B' }, onlyA), { code: 'pending-plan' })
 })
 
 test('a mesocycle without plan rows is reported as pending', () => {
@@ -84,13 +110,36 @@ test('a mesocycle without plan rows is reported as pending', () => {
   assert.equal(status.code, 'pending-plan')
   assert.match(status.message, /mesociclo 2 \(Fase 2\) está pendiente de confirmar/)
   assert.throws(() => getHydratedSession({ ...params, weekNumber: 5 }, catalog), { code: 'pending-plan' })
-  assert.throws(() => getWeeklySessionsForMesocycle(catalog.mesocycles[1], 5, 3, catalog), { code: 'pending-plan' })
+  assert.throws(() => getWeeklySessionsForMesocycle(catalog.mesocycles[1], 3, catalog), { code: 'pending-plan' })
 })
 
-test('a plan row pointing to an unknown exercise is reported', () => {
+test('a preseason without plan rows is reported as pending by its name', () => {
+  const preseason = { ...phase(1, 1, 6), id: 'CAD27-PT', phaseOrder: 0, name: 'Pretemporada' }
+  const withPreseason = { ...catalog, mesocycles: [preseason, { ...phase(1, 7, 18) }] }
+  const status = getTrainingDataStatus({ ...params, weekNumber: 2 }, withPreseason)
+  assert.equal(status.code, 'pending-plan')
+  assert.equal(status.message, 'El plan de Pretemporada está pendiente de confirmar.')
+  // Plan rows of mesocycle 1 never leak into the preseason (phase order 0).
+  assert.equal(getHydratedSession({ ...params, weekNumber: 7 }, withPreseason).session.id, 'CAD27-MES01-A')
+})
+
+test('phases are listed in calendar order, with the preseason and recesses (order 0) in place', () => {
+  const mesocycles = [
+    { ...phase(2, 21, 31), id: 'M2' },
+    { ...phase(1, 32, 32), id: 'SS', phaseOrder: 0, type: 'holiday' },
+    { ...phase(1, 7, 18), id: 'M1' },
+    { ...phase(1, 1, 6), id: 'PT', phaseOrder: 0 },
+    { ...phase(1, 19, 20), id: 'NAV', phaseOrder: 0, type: 'holiday' },
+  ]
+  assert.deepEqual(getMesocycles('CAD27', { ...catalog, mesocycles }).map((entry) => entry.id), ['PT', 'M1', 'NAV', 'M2', 'SS'])
+})
+
+test('a plan row pointing to an unknown exercise is reported, in either section', () => {
   const broken = { ...catalog, exercises: catalog.exercises.filter((entry) => entry.id !== 'EJ-003') }
   const status = getTrainingDataStatus({ ...params, weekNumber: 1 }, broken)
   assert.equal(status.code, 'missing-exercise')
   assert.match(status.message, /EJ-003/)
+  const brokenB = { ...catalog, exercises: catalog.exercises.filter((entry) => entry.id !== 'EJ-004') }
+  assert.equal(getTrainingDataStatus({ ...params, weekNumber: 1 }, brokenB).code, 'missing-exercise')
   assert.deepEqual(getTrainingDataStatus({ ...params, weekNumber: 1 }, catalog), { available: true })
 })

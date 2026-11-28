@@ -1,22 +1,39 @@
 export type PlanSection = 'A' | 'B'
 
-/** Number of consecutive weeks of a mesocycle that share one plan section. */
-export const PLAN_SECTION_WEEKS = 2
+/**
+ * Both sections coexist in every session of the mesocycle: the coach picks one per session,
+ * depending on the weekend games or on how the team looks that day.
+ */
+export const PLAN_SECTIONS: readonly PlanSection[] = ['A', 'B']
 
-/** "Mesociclo 3 · Fuerza base"; empty when no mesocycle is selected (phaseOrder < 1). */
-export function mesocycleLabel(phase: { phaseOrder: number; name: string }): string {
-  if (!(phase.phaseOrder >= 1)) return ''
-  return [`Mesociclo ${phase.phaseOrder}`, phase.name].filter(Boolean).join(' · ')
+const PLAN_SECTION_LABELS: Record<PlanSection, string> = {
+  A: 'Carga',
+  B: 'Afinamiento',
+}
+
+/** Name the coach sees for a section: A is "Carga", B is "Afinamiento". */
+export function planSectionLabel(section: PlanSection): string {
+  return PLAN_SECTION_LABELS[section]
+}
+
+/** Reads a stored section; '' when the value is not A or B (no section chosen). */
+export function parsePlanSection(value: unknown): PlanSection | '' {
+  const normalized = typeof value === 'string' ? value.trim().toUpperCase() : ''
+  return normalized === 'A' || normalized === 'B' ? normalized : ''
 }
 
 /**
- * Plan section for a season week inside its mesocycle. Sections alternate every
- * PLAN_SECTION_WEEKS weeks counted from the mesocycle's first week (A, A, B, B, A...),
- * and every mesocycle starts again at A. Invalid weeks or weeks before the
- * mesocycle fall back to section A.
+ * "Mesociclo 3 · Fuerza base". The preseason and the recesses (phase order 0) show only their
+ * name ("Pretemporada", "Navidad"); empty when no phase is selected.
  */
-export function planSectionForWeek(weekNumber: number, phase: { weekStart: number }): PlanSection {
-  const weekInPhase = weekNumber - phase.weekStart + 1
-  if (!Number.isInteger(weekInPhase) || weekInPhase < 1) return 'A'
-  return Math.floor((weekInPhase - 1) / PLAN_SECTION_WEEKS) % 2 === 0 ? 'A' : 'B'
+export function mesocycleLabel(phase: { phaseOrder: number; name: string }): string {
+  if (!(phase.phaseOrder >= 1)) return phase.name
+  return [`Mesociclo ${phase.phaseOrder}`, phase.name].filter(Boolean).join(' · ')
+}
+
+/** Kind of phase for headings: "Mesociclo N", "Pretemporada" (order 0), "Receso" or "Evaluación". */
+export function phaseKindLabel(phase: { phaseOrder: number; type: string }): string {
+  if (phase.type === 'holiday') return 'Receso'
+  if (phase.type === 'assessment') return 'Evaluación'
+  return phase.phaseOrder >= 1 ? `Mesociclo ${phase.phaseOrder}` : 'Pretemporada'
 }

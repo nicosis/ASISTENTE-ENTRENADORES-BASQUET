@@ -1,4 +1,4 @@
-import { planSectionForWeek, type PlanSection } from './planSection.ts'
+import { PLAN_SECTIONS, planSectionLabel, type PlanSection } from './planSection.ts'
 
 export type { PlanSection } from './planSection.ts'
 export type Frequency = 1 | 2 | 3
@@ -52,6 +52,14 @@ export interface MesocycleRecord {
   weekEnd: number
   objective: string
   load: number
+  /** Share of the block per player level (0 · I-II · III-IV), in percent; absent when not set. */
+  levelMix?: PhaseLevelMix
+}
+
+export interface PhaseLevelMix {
+  level0: number
+  level12: number
+  level34: number
 }
 
 export type MicrocycleStatus = 'planned' | 'active' | 'completed'
@@ -79,7 +87,7 @@ export interface TestRecord {
 
 /** A session of one training day, derived from the plan rows of a mesocycle section. */
 export interface PlanSessionRecord {
-  /** `${mesocycleId}-${section}`: every day of the week shares the same content. */
+  /** `${mesocycleId}-${section}`: every day of the mesocycle shares the same content per section. */
   id: string
   mesocycleId: string
   section: PlanSection
@@ -202,7 +210,9 @@ function findPhaseForWeek(
 }
 
 function pendingPlanMessage(phase: MesocycleRecord): string {
-  return `El plan del mesociclo ${phase.phaseOrder} (${phase.name}) está pendiente de confirmar.`
+  return phase.phaseOrder >= 1
+    ? `El plan del mesociclo ${phase.phaseOrder} (${phase.name}) está pendiente de confirmar.`
+    : `El plan de ${phase.name} está pendiente de confirmar.`
 }
 
 /** Plan rows of one mesocycle section, in block and exercise order. */
@@ -248,7 +258,7 @@ export function getTrainingDataStatus(
     return { available: false, code: 'missing-phase', message: 'No hay una fase configurada para esta semana.' }
   }
 
-  const items = getPlanItems(phase, planSectionForWeek(params.weekNumber, phase), catalog)
+  const items = PLAN_SECTIONS.flatMap((section) => getPlanItems(phase, section, catalog))
   if (!items.length) {
     return { available: false, code: 'pending-plan', message: pendingPlanMessage(phase) }
   }
@@ -290,7 +300,8 @@ export function getMesocycles(
 ): MesocycleRecord[] {
   return catalog.mesocycles
     .filter((phase) => phase.macrocycleId === macrocycleId)
-    .sort((a, b) => a.phaseOrder - b.phaseOrder)
+    // Preseason and recesses share phase order 0, so phases are listed in calendar order.
+    .sort((a, b) => a.weekStart - b.weekStart || a.phaseOrder - b.phaseOrder)
 }
 
 export function getMesocycleForWeek(
@@ -353,23 +364,39 @@ function planSessionsFor(
     section,
     day,
     order: index + 1,
-    name: `Sesión ${section}`,
+    name: planSectionLabel(section),
     focus: phase.name,
     totalMinutes,
   }))
 }
 
-/** One session per training day of the week; all days share the week's plan section. */
+/** One training day of the week with the sections the coach can choose from. */
+export interface DaySessionOptions {
+  day: TrainingDay
+  order: number
+  focus: string
+  /** One session per section with plan rows, in section order (Carga, then Afinamiento). */
+  variants: PlanSessionRecord[]
+}
+
+/** One entry per training day of the week; every day offers the same sections of the mesocycle. */
 export function getWeeklySessionsForMesocycle(
   phase: MesocycleRecord,
-  weekNumber: number,
   frequency: Frequency,
   catalog: TrainingCatalogTables = defaultTrainingCatalog,
-): PlanSessionRecord[] {
-  const section = planSectionForWeek(weekNumber, phase)
-  const items = getPlanItems(phase, section, catalog)
-  if (!items.length) return unavailable('pending-plan', pendingPlanMessage(phase))
-  return planSessionsFor(phase, section, items, frequency)
+): DaySessionOptions[] {
+  const sessionsBySection = PLAN_SECTIONS
+    .map((section) => ({ section, items: getPlanItems(phase, section, catalog) }))
+    .filter(({ items }) => items.length)
+    .map(({ section, items }) => planSessionsFor(phase, section, items, frequency))
+  if (!sessionsBySection.length) return unavailable('pending-plan', pendingPlanMessage(phase))
+
+  return TRAINING_DAYS.slice(0, frequency).map((day, index) => ({
+    day,
+    order: index + 1,
+    focus: phase.name,
+    variants: sessionsBySection.map((sessions) => sessions[index]!),
+  }))
 }
 
 function formatDose(item: PlanItemRecord): string {
@@ -385,6 +412,8 @@ export function getHydratedSession(
     frequency: Frequency
     weekNumber?: number
     day: TrainingDay
+    /** Section the coach opened; Carga (A) when not given. */
+    section?: PlanSection
   },
   catalog: TrainingCatalogTables = defaultTrainingCatalog,
 ): HydratedPhaseSession {
@@ -393,7 +422,7 @@ export function getHydratedSession(
   const { phase, weekInPhase, loadIndex, isDeload } =
     getMesocycleForWeek(plan.id, weekNumber, catalog, params.mesocycleId)
 
-  const section = planSectionForWeek(weekNumber, phase)
+  const section = params.section ?? 'A'
   const items = getPlanItems(phase, section, catalog)
   if (!items.length) return unavailable('pending-plan', pendingPlanMessage(phase))
 

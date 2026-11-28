@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buildSeasonSessions, doneCountForWeek, firstExerciseIdOf, setWeekSessionsDone } from '../app/shared/seasonSessions.ts'
+import { buildSeasonSessions, chooseSessionSection, doneCountForWeek, firstExerciseIdOf, setWeekSessionsDone } from '../app/shared/seasonSessions.ts'
 
 // Same phase ranges as the 42-week cadete plan; plan rows only for mesocycles 1-3.
 const macrocycleId = 'CAD27'
@@ -32,7 +32,7 @@ const season = (overrides = {}) => ({
   ...overrides,
 })
 
-test('numbers the first session of the season as week 1, day 1 with its plan session', () => {
+test('numbers the first session of the season as week 1, day 1, with no section chosen yet', () => {
   const rows = buildSeasonSessions(season(), 42, catalog)
   assert.deepEqual(rows[0], {
     id: 'TEM-1-S001',
@@ -41,26 +41,53 @@ test('numbers the first session of the season as week 1, day 1 with its plan ses
     weekNumber: 1,
     day: 'dia1',
     mesocycleId: 'CAD27-MES01',
-    sessionId: 'CAD27-MES01-A',
+    sessionId: '',
+    section: '',
     doneAt: '',
   })
 })
 
-test('every day of a week shares the plan session of the week section', () => {
+test('new rows never preset a section: the coach chooses Carga or Afinamiento on each session', () => {
   const rows = buildSeasonSessions(season(), 42, catalog)
-  assert.deepEqual([...new Set(rows.filter((row) => row.weekNumber === 1).map((row) => row.sessionId))], ['CAD27-MES01-A'])
-  const sessionOf = (week) => [...new Set(rows.filter((row) => row.weekNumber === week).map((row) => row.sessionId))]
-  // Each mesocycle restarts at A and switches every 2 weeks: MES01 1-3, MES02 4-6, MES03 7-10.
-  assert.deepEqual([1, 2, 3].map((week) => sessionOf(week)[0]), ['CAD27-MES01-A', 'CAD27-MES01-A', 'CAD27-MES01-B'])
-  assert.deepEqual([4, 5, 6].map((week) => sessionOf(week)[0]), ['CAD27-MES02-A', 'CAD27-MES02-A', 'CAD27-MES02-B'])
-  assert.deepEqual([7, 8, 9, 10].map((week) => sessionOf(week)[0]), ['CAD27-MES03-A', 'CAD27-MES03-A', 'CAD27-MES03-B', 'CAD27-MES03-B'])
+  assert.ok(rows.length > 0)
+  assert.ok(rows.every((row) => row.sessionId === '' && row.section === ''))
 })
 
-test('weeks of a mesocycle with a pending plan keep their rows with an empty session id', () => {
+test('weeks of a mesocycle with a pending plan keep their rows', () => {
   const rows = buildSeasonSessions(season(), 42, catalog)
   const week11 = rows.filter((row) => row.weekNumber === 11)
   assert.equal(week11.length, 3)
   assert.ok(week11.every((row) => row.mesocycleId === 'CAD27-MES04' && row.sessionId === ''))
+})
+
+test('choosing a section records it with its plan session on that row only', () => {
+  const rows = buildSeasonSessions(season(), 42, catalog)
+  const chosen = chooseSessionSection(rows, 'TEM-1-S005', 'B')
+  const row = chosen.find((entry) => entry.id === 'TEM-1-S005')
+  assert.equal(row.section, 'B')
+  assert.equal(row.sessionId, 'CAD27-MES01-B')
+  assert.equal(row.doneAt, '')
+  assert.ok(chosen.every((entry, index) => entry.id === 'TEM-1-S005' || entry === rows[index]))
+  assert.equal(rows.find((entry) => entry.id === 'TEM-1-S005').section, '')
+
+  const changed = chooseSessionSection(chosen, 'TEM-1-S005', 'A')
+  assert.deepEqual(
+    [changed.find((entry) => entry.id === 'TEM-1-S005').section, changed.find((entry) => entry.id === 'TEM-1-S005').sessionId],
+    ['A', 'CAD27-MES01-A'],
+  )
+})
+
+test('choosing the same section again or an unknown row changes nothing', () => {
+  const rows = chooseSessionSection(buildSeasonSessions(season(), 42, catalog), 'TEM-1-S001', 'A')
+  assert.equal(chooseSessionSection(rows, 'TEM-1-S001', 'A'), rows)
+  assert.equal(chooseSessionSection(rows, 'NO-EXISTE', 'B'), rows)
+})
+
+test('marking sessions done keeps the section each one was chosen with', () => {
+  const rows = chooseSessionSection(buildSeasonSessions(season(), 42, catalog), 'TEM-1-S004', 'B')
+  const done = setWeekSessionsDone(rows, 'TEM-1', 2, 1, '2026-08-25T18:00:00.000Z')
+  const row = done.find((entry) => entry.id === 'TEM-1-S004')
+  assert.deepEqual([row.section, row.sessionId, row.doneAt], ['B', 'CAD27-MES01-B', '2026-08-25T18:00:00.000Z'])
 })
 
 test('numbers sessions by frequency per training week', () => {

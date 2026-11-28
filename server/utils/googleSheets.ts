@@ -14,6 +14,7 @@ import {
   type TrainingDay,
 } from '../../app/shared/training.ts'
 import type { SeasonSessionRecord } from '../../app/shared/seasonSessions.ts'
+import { parsePlanSection } from '../../app/shared/planSection.ts'
 
 export interface GoogleSheetsCredentials {
   spreadsheetId: string
@@ -343,7 +344,7 @@ export function buildOperationalSheetTables(
     },
     {
       title: SHEET_TITLES.seasonSessions,
-      headers: ['id', 'season_id', 'session_number', 'week_number', 'day', 'plan_phase_id', 'plan_session_id', 'done_at'],
+      headers: ['id', 'season_id', 'session_number', 'week_number', 'day', 'plan_phase_id', 'plan_session_id', 'done_at', 'section'],
       rows: activeSeasonSessions.map((item) => [
         item.id,
         item.seasonId,
@@ -353,6 +354,7 @@ export function buildOperationalSheetTables(
         item.mesocycleId,
         item.sessionId,
         item.doneAt ?? '',
+        item.section ?? '',
       ]),
       rgbColor: { red: 0.45, green: 0.3, blue: 0.7 },
     },
@@ -591,7 +593,17 @@ async function fetchRowsByTab(
 
 const field = (record: HeaderRow, key: string, fallback = ''): string => record[key] || fallback
 
-function parseCatalogTables(rowsByTab: Map<string, string[][]>): TrainingCatalogTables {
+/** Level mix of a phase from its three percent columns; undefined unless all three are numbers. */
+function parseLevelMix(record: HeaderRow): MesocycleRecord['levelMix'] {
+  const cells = ['level_0_pct', 'level_1_2_pct', 'level_3_4_pct'].map((key) => field(record, key).trim())
+  if (cells.some((cell) => !cell)) return undefined
+  const values = cells.map((cell) => Number(cell.replace('%', '').replace(',', '.')))
+  if (values.some((value) => !Number.isFinite(value))) return undefined
+  const [level0, level12, level34] = values as [number, number, number]
+  return { level0, level12, level34 }
+}
+
+export function parseCatalogTables(rowsByTab: Map<string, string[][]>): TrainingCatalogTables {
   const records = (title: string) => rowsByHeader(rowsByTab.get(title) || [])
 
   const macrocycles: MacrocycleRecord[] = records(SHEET_TITLES.planTemplates).map((record) => ({
@@ -611,6 +623,7 @@ function parseCatalogTables(rowsByTab: Map<string, string[][]>): TrainingCatalog
     weekEnd: fieldNumber(record, 'week_end', 1),
     objective: field(record, 'objective'),
     load: fieldNumber(record, 'load', 0),
+    levelMix: parseLevelMix(record),
   })).filter((item) => item.id)
 
   const tests: TestRecord[] = records(SHEET_TITLES.planTests).map((record) => ({
@@ -709,6 +722,8 @@ export function parseOperationalTables(rowsByTab: Map<string, string[][]>): Shee
     day: parseTrainingDay(field(record, 'day')),
     mesocycleId: field(record, 'plan_phase_id'),
     sessionId: field(record, 'plan_session_id'),
+    // Rows written before the column existed read back with no section chosen.
+    section: parsePlanSection(field(record, 'section')),
     doneAt: field(record, 'done_at'),
   })).filter((session) => session.id && session.seasonId)
 

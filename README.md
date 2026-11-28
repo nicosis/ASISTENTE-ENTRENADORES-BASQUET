@@ -18,20 +18,35 @@ Hay tres capas: la biblioteca de ejercicios, la **plantilla** del plan (reutiliz
 | Hoja | Contenido |
 | --- | --- |
 | `plan_templates` | Plantilla del plan anual (`id`, `name`, `age_category`, `total_weeks`): 42 semanas, categoría cadete. |
-| `plan_phases` | Fases (mesociclos) de una plantilla: `id`, `plan_template_id`, `phase_order`, `type`, `name`, `week_start`, `week_end`, `objective`, `load` (intensidad 0-10). Su `phase_order` es el número de mesociclo que usa `plan`. |
+| `plan_phases` | Fases (mesociclos) de una plantilla: `id`, `plan_template_id`, `phase_order`, `type`, `name`, `week_start`, `week_end`, `objective`, `load` (intensidad 0-10), `level_0_pct`, `level_1_2_pct`, `level_3_4_pct` (% del bloque por niveles 0 · I-II · III-IV). Su `phase_order` es el número de mesociclo que usa `plan`; `0` marca la pretemporada y los recesos, que no tienen filas en `plan`. |
 | `plan` | Ejercicios de cada sesión, copiados del master: `id`, `mesociclo`, `bloque` (Activa, Rápido, Fuerte, Juega), `seccion` (A o B), `categoria`, `numero_ejercicio`, `ejercicio_id`, `descripcion` (tip propio de la fila, opcional), `carga` (repeticiones) y `tiempo` (segundos). |
 | `ejercicios` | Ficha de cada ejercicio, copiada del master: `ejercicio_id`, `nombre`, `tip_01`–`tip_03`, `progresion_facil` y `progresion_dificil`. |
 | `plan_tests` | Pruebas del combine (S1, S21 y S42) de una plantilla: `id`, `plan_template_id`, `test_order`, `name`, `protocol`, `milestone_weeks`. |
 
 ```text
-Plantilla → Fase (mesociclo) → Sección A/B de la semana → filas de `plan` → ficha de `ejercicios`
+Plantilla → Fase (mesociclo) → Sección elegida (Carga A / Afinamiento B) → filas de `plan` → ficha de `ejercicios`
 ```
 
-### Sección A/B
+### Carga y Afinamiento (secciones A/B)
 
-Las secciones se alternan cada 2 semanas **dentro de cada mesociclo**, contando desde su primera semana: semanas 1-2 del mesociclo → A, 3-4 → B, 5-6 → A, y así sucesivamente. Cada mesociclo nuevo vuelve a empezar en A (`planSectionForWeek` en `app/shared/planSection.ts`). Por ejemplo, en cadete el mesociclo 3 (semanas 7-10) queda A, A, B, B. Todos los días de entrenamiento de una semana usan la misma sesión: la del mesociclo de esa semana con su sección.
+Las secciones ya no se alternan por semanas: **las dos conviven en todas las sesiones del mesociclo**. La sección A se muestra como **Carga** y la B como **Afinamiento** (`planSectionLabel` en `app/shared/planSection.ts`). La card de cada sesión del día tiene un botón para cada una, y el entrenador elige cuál hacer según los partidos del fin de semana o cómo ve al equipo.
 
-La vista de la semana, la de la sesión y la estructura anual muestran el mesociclo (`Mesociclo N`, con `mesocycleLabel`) y la sección A/B de cada semana de entrenamiento.
+Al abrir una de las dos, la elección se guarda en esa fila de `season_sessions` (columnas `section` y `plan_session_id`) y la card la muestra como «Elegida». Se puede cambiar abriendo la otra. Si una sección no tiene filas en `plan` para el mesociclo, su botón no aparece.
+
+La vista de la semana, la de la sesión y la estructura anual muestran el mesociclo (`Mesociclo N`, con `mesocycleLabel`); la página de la sesión muestra además si es Carga o Afinamiento.
+
+### Periodos de la temporada (CAD27)
+
+| Fase | Semanas | `phase_order` | Tipo |
+| --- | --- | --- | --- |
+| Pretemporada (`CAD27-PT`) | S1-S6 | 0 | `training` |
+| Mesociclo 1 (`CAD27-M1`) | S7-S18 | 1 | `training` |
+| Navidad (`CAD27-NAVIDAD`) | S19-S20 | 0 | `holiday` |
+| Mesociclo 2 (`CAD27-M2`) | S21-S31 | 2 | `training` |
+| Semana Santa (`CAD27-SEMANA-SANTA`) | S32 | 0 | `holiday` |
+| Mesociclo 3 (`CAD27-M3`) | S33-S42 | 3 | `training` |
+
+Los tests siguen en la pestaña de evaluaciones (S1, S21 y S42); la S42 es una semana de entrenamiento.
 
 ### Mesociclos sin plan
 
@@ -42,16 +57,16 @@ Si una semana cae en un mesociclo que todavía no tiene filas en `plan`, la apli
 | Entidad | Formato | Ejemplo | Origen |
 | --- | --- | --- | --- |
 | Plantilla | `CAD` + año del plan | `CAD27` | Hoja `plan_templates`. Las 42 semanas son un dato (`total_weeks`), no parte del ID. |
-| Fase | `{macro}-MES{NN}` | `CAD27-MES01` | Derivado del orden de la fase. |
+| Fase | `{macro}-M{N}`, `{macro}-PT` o el nombre del receso | `CAD27-M1`, `CAD27-NAVIDAD` | Hoja `plan_phases`. |
 | Fila de plan | `M{NN}-{BLOQUE}-{sección}-{NNN}` | `M01-ACT-A-001` | Master. |
 | Ficha de ejercicio | `EJ-{NNN}` | `EJ-001` | Master. |
-| Sesión de plan | `{fase}-{sección}` | `CAD27-MES01-A` | Derivado; es el `plan_session_id` de `season_sessions`. |
+| Sesión de plan | `{fase}-{sección}` | `CAD27-M1-A` | Derivado; es el `plan_session_id` de `season_sessions` (la sección elegida). |
 | Sesión de temporada | `{temporada}-S{NNN}` | `TEM0001-S001` | Número de sesión en la temporada. |
 | Test | `{macro}-T{NN}` | `CAD27-T01` | Orden del test. |
 
 ### Qué informa cada tabla de forma única
 
-- `plan_phases` informa cuántas fases hay, su rango de semanas, tipo, objetivo y `load` (intensidad de la fase, 0-10; `0` en vacaciones y combine).
+- `plan_phases` informa cuántas fases hay, su rango de semanas, tipo, objetivo y `load` (intensidad de la fase, 0-10; `0` en los recesos) y el reparto por niveles.
 - `plan` es la única fuente de dosis: `carga` y `tiempo` de cada ejercicio en su bloque y sección.
 - Las semanas de la temporada no copian el objetivo ni la carga: los leen de su fase (`plan_phase_id`).
 - El progreso se guarda por sesión (`season_sessions.done_at`), no como contador por semana.
@@ -68,7 +83,7 @@ Si una semana cae en un mesociclo que todavía no tiene filas en `plan`, la apli
 | `seasons` | Temporada de un equipo: `id`, `team_id`, `plan_template_id`, `name`, `age_category`, `frequency`, `starts_at`, `context`, `status`. |
 | `season_holidays` | Una fila por semana de vacaciones: `season_id`, `week_start` (lunes). |
 | `season_weeks` | Una fila por semana de temporada, generada al crear la temporada: `id`, `season_id`, `week_number`, `week_start`, `week_end`, `plan_phase_id`, `status`. |
-| `season_sessions` | Una fila por sesión de la temporada: `id`, `season_id`, `session_number`, `week_number`, `day`, `plan_phase_id`, `plan_session_id`, `done_at` (vacío si no se hizo). |
+| `season_sessions` | Una fila por sesión de la temporada: `id`, `season_id`, `session_number`, `week_number`, `day`, `plan_phase_id`, `plan_session_id` (sesión de plan de la sección elegida; vacío hasta elegir), `done_at` (vacío si no se hizo), `section` (`A` Carga o `B` Afinamiento; vacío hasta elegir). Las filas anteriores a la columna `section` se leen como «sin elegir». |
 | `weekly_reviews` | Observaciones de cada semana: `id`, `season_week_id`, `text`. |
 
 Las filas actuales de la operación son de prueba. Las pestañas se conservan vacías (solo encabezados).
@@ -91,7 +106,7 @@ El flujo completo, con las pestañas que toca cada paso, está en `odd/docs/fluj
 2. Al crear la temporada se cierran las activas del equipo, se crea una fila en `seasons` (y sus vacaciones en `season_holidays`), se generan las semanas en `season_weeks` (42 en cadete) y las sesiones en `season_sessions`.
 3. La operación se sincroniza con `POST /api/sheets-sync`. El catálogo no se toca.
 
-El contenido de cada sesión se calcula al abrirla, a partir de `plan`; `season_sessions` guarda el número, el día, la sesión de plan y si se hizo.
+El contenido de cada sesión se calcula al abrirla, a partir de `plan`; `season_sessions` guarda el número, el día, la sección elegida (Carga o Afinamiento) y si se hizo.
 
 ## Google Sheets
 
@@ -158,4 +173,4 @@ node --test tests/*.test.mjs
 8. Decidir si las semanas de descanso dentro de una fase de cadete deben mostrar una carga distinta de la fase. Antes mostraban 3; ahora muestran `load` de la fase.
 9. Mostrar en la pantalla de equipos el acceso compartido (`team_coaches`). La pestaña existe y el tipo está en el código; falta la interfaz.
 10. El chequeo de tipos (`nuxi typecheck`) no corre en este entorno porque requiere instalar `golar`. Los cambios de esta sesión se validaron con las pruebas y lectura de código.
-11. Cargar en `plan` los mesociclos 4 a 11 cuando estén confirmados (hoy solo están del 1 al 3).
+11. Cargar en `plan` los ejercicios de la pretemporada cuando estén confirmados (los mesociclos 1 a 3 ya están).

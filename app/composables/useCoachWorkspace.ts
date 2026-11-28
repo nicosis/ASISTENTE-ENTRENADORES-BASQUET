@@ -33,7 +33,8 @@ import { useTrainingPlan } from '~/composables/useTrainingPlan'
 import { alignCadeteCatalog, getCadeteWeeks, holidayLabelForWeek, suggestedHolidayWeeks } from '~/shared/cadeteCalendar'
 import { getCurrentSeasonStart } from '~/shared/cadeteAnnualPlan'
 import { currentSeasonWeek } from '~/shared/seasonWeek'
-import { buildSeasonSessions, doneCountForWeek, setWeekSessionsDone, type SeasonSessionRecord } from '~/shared/seasonSessions'
+import { buildSeasonSessions, chooseSessionSection, doneCountForWeek, setWeekSessionsDone, type SeasonSessionRecord } from '~/shared/seasonSessions'
+import type { PlanSection } from '~/shared/planSection'
 import { createSerialTaskQueue } from '~/shared/serialTaskQueue'
 import { useWeeklyReviews } from '~/composables/useWeeklyReviews'
 
@@ -90,6 +91,8 @@ export function useCoachWorkspace() {
   const activeSeasonId = ref('')
   const currentWeekNumber = ref(1)
   const selectedDay = ref<DayId>('dia1')
+  /** Section the coach is opening or has open: A (Carga) or B (Afinamiento). */
+  const selectedSection = ref<PlanSection>('A')
   const session = ref<GeneratedSessionResponse | null>(null)
   const loadingSession = ref(false)
   const error = ref('')
@@ -847,12 +850,33 @@ export function useCoachWorkspace() {
     activeTeamTab.value = 'week'
   }
 
-  async function generateSession(day: DayId): Promise<void> {
+  /** Records on a season session row the section the coach chose, and syncs it to Sheets. */
+  function recordChosenSection(rowId: string | undefined, section: PlanSection): void {
+    if (!rowId) return
+    const updated = chooseSessionSection(seasonSessions.value, rowId, section)
+    if (updated === seasonSessions.value) return
+    seasonSessions.value = updated
+    saveState()
+  }
+
+  /** Section chosen for each training day of the displayed week; '' when not chosen yet. */
+  const activeWeekChosenSections = computed<Partial<Record<DayId, PlanSection | ''>>>(() =>
+    Object.fromEntries(
+      activeSeasonSessions.value
+        .filter((row) => row.weekNumber === currentWeekNumber.value)
+        .map((row) => [row.day, row.section]),
+    ),
+  )
+
+  async function generateSession(day: DayId, section: PlanSection): Promise<void> {
     if (!activeSeason.value) {
       error.value = 'Crea una temporada en Google Sheets antes de generar una sesión.'
       return
     }
     selectedDay.value = day
+    selectedSection.value = section
+    // Resolve the row now: the week shown may change while the session loads.
+    const openedRowId = selectedSeasonSession.value?.id
     loadingSession.value = true
     error.value = ''
     try {
@@ -870,9 +894,11 @@ export function useCoachWorkspace() {
             ageCategory: activeSeason.value?.ageCategory || 'cadete',
             startsAt: activeSeason.value?.startsAt,
             holidayWeeks: activeSeason.value?.holidayWeeks,
+            section,
           },
         },
       )
+      recordChosenSection(openedRowId, section)
       view.value = 'session'
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : ''
@@ -949,6 +975,8 @@ export function useCoachWorkspace() {
     hydratedPreviewSession,
     currentWeekNumber,
     selectedDay,
+    selectedSection,
+    activeWeekChosenSections,
     displayedWeekStart,
     isCadeteHoliday,
     isHolidayWeek,

@@ -1,4 +1,4 @@
-import { planSectionForWeek } from './planSection.ts'
+import { PLAN_SECTIONS, type PlanSection } from './planSection.ts'
 import { getPlanItems, TRAINING_DAYS, type MesocycleRecord, type TrainingCatalogTables, type TrainingDay } from './training.ts'
 
 const DAY_MS = 86_400_000
@@ -13,8 +13,10 @@ export interface SeasonSessionRecord {
   day: TrainingDay
   /** Phase of the plan template (`plan_phase_id`). */
   mesocycleId: string
-  /** Plan session `${phaseId}-${section}` (`plan_session_id`); '' while the plan is pending. */
+  /** Plan session `${phaseId}-${section}` of the chosen section (`plan_session_id`); '' until the coach chooses. */
   sessionId: string
+  /** Section the coach chose for this session: A (Carga) or B (Afinamiento); '' until chosen. */
+  section: PlanSection | ''
   /** ISO datetime when the session was marked done; '' when it is not done. */
   doneAt: string
 }
@@ -85,9 +87,7 @@ export function buildSeasonSessions(
     const phase = phaseForWeek(season.macrocycleId, weekNumber, catalog)
     if (phase?.type !== 'training') continue
 
-    // Every day of the week shares the plan session of the week's section; '' while the plan is pending.
-    const section = planSectionForWeek(weekNumber, phase)
-    const sessionId = getPlanItems(phase, section, catalog).length ? `${phase.id}-${section}` : ''
+    // No section is preset: the coach chooses Carga or Afinamiento on each session.
     for (let index = 0; index < season.frequency; index++) {
       const sessionNumber = rows.length + 1
       rows.push({
@@ -97,7 +97,8 @@ export function buildSeasonSessions(
         weekNumber,
         day: TRAINING_DAYS[index]!,
         mesocycleId: phase.id,
-        sessionId,
+        sessionId: '',
+        section: '',
         doneAt: '',
       })
     }
@@ -120,12 +121,27 @@ function phaseForWeek(
 }
 
 /**
+ * Records the section the coach chose for one session row, with its plan session.
+ * Returns the same array when the row does not exist or already has that section.
+ */
+export function chooseSessionSection(
+  rows: SeasonSessionRecord[],
+  rowId: string,
+  section: PlanSection,
+): SeasonSessionRecord[] {
+  const target = rows.find((row) => row.id === rowId)
+  const sessionId = target ? `${target.mesocycleId}-${section}` : ''
+  if (!target || (target.section === section && target.sessionId === sessionId)) return rows
+  return rows.map((row) => (row === target ? { ...row, section, sessionId } : row))
+}
+
+/**
  * First exercise of a plan session (`${mesocycleId}-${section}`): first item of its first block.
  * Derived from the catalog on demand, so it never goes stale.
  */
 export function firstExerciseIdOf(sessionId: string, catalog: TrainingCatalogTables): string | undefined {
   for (const phase of catalog.mesocycles) {
-    for (const section of ['A', 'B'] as const) {
+    for (const section of PLAN_SECTIONS) {
       if (`${phase.id}-${section}` === sessionId) return getPlanItems(phase, section, catalog)[0]?.exerciseId
     }
   }
