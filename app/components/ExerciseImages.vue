@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { exerciseImagesInConstruction } from '~/shared/exerciseImages'
+import { EXERCISE_IMAGE_PLACEHOLDER_URL, getExerciseImages } from '~/shared/exerciseImages'
 
 const props = defineProps<{ exerciseId: string; exerciseName: string }>()
 const failedUrls = ref<string[]>([])
@@ -13,10 +13,21 @@ interface ExerciseImage {
   url?: string
 }
 
-const images = computed(() => [
-  { label: 'Posición inicial', url: exerciseImagesInConstruction.initial },
-  { label: 'Posición final', url: exerciseImagesInConstruction.final },
-])
+function resolveUrl(url: string): string {
+  return failedUrls.value.includes(url) ? EXERCISE_IMAGE_PLACEHOLDER_URL : url
+}
+
+const images = computed<ExerciseImage[]>(() => {
+  const exerciseImages = getExerciseImages(props.exerciseId)
+  return [
+    { label: 'Posición inicial', url: resolveUrl(exerciseImages.initial) },
+    { label: 'Posición final', url: resolveUrl(exerciseImages.final) },
+  ]
+})
+
+const isInConstruction = computed(() =>
+  images.value.some((image) => image.url === EXERCISE_IMAGE_PLACEHOLDER_URL),
+)
 
 function markUnavailable(url: string): void {
   if (!failedUrls.value.includes(url)) failedUrls.value.push(url)
@@ -45,7 +56,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
 <template>
   <div class="exercise-images" :aria-label="`Imágenes de ${exerciseName}`">
     <span class="exercise-id-badge">{{ exerciseId }}</span>
-    <p class="exercise-images-note">Imágenes en construcción</p>
+    <p v-if="isInConstruction" class="exercise-images-note">Imágenes en construcción</p>
     <figure v-for="image in images" :key="image.label" class="exercise-image">
       <figcaption>{{ image.label }}</figcaption>
       <button

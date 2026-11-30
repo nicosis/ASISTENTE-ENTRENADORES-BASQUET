@@ -3,10 +3,15 @@ export interface ExerciseImages {
   final: string
 }
 
-// Temporary: every exercise uses the placeholder until the real images are rebuilt.
-export const EXERCISE_IMAGE_PLACEHOLDER_URL = '/images/exercises/imagen-base.jpg'
+// Local for now; switch to the Supabase Storage public URL once all images are uploaded.
+export const EXERCISE_IMAGES_BASE_URL = '/images/exercises'
 
-export const exerciseImagesInConstruction: ExerciseImages = {
-  initial: EXERCISE_IMAGE_PLACEHOLDER_URL,
-  final: EXERCISE_IMAGE_PLACEHOLDER_URL,
+// Shown when an exercise has no image yet.
+export const EXERCISE_IMAGE_PLACEHOLDER_URL = `${EXERCISE_IMAGES_BASE_URL}/imagen-base.webp`
+
+export function getExerciseImages(exerciseId: string): ExerciseImages {
+  return {
+    initial: `${EXERCISE_IMAGES_BASE_URL}/${exerciseId}-inicial.webp`,
+    final: `${EXERCISE_IMAGES_BASE_URL}/${exerciseId}-final.webp`,
+  }
 }
