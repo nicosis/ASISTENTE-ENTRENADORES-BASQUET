@@ -2,22 +2,26 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { buildOperationalSheetTables, parseCatalogTables, parseOperationalTables, syncTrainingTablesToGoogleSheets } from '../server/utils/googleSheets.ts'
 
-test('plan_phases reads phase order 0 and the level mix (0 · I-II · III-IV) of each period', () => {
-  const header = ['id', 'plan_template_id', 'phase_order', 'type', 'name', 'week_start', 'week_end', 'objective', 'load', 'level_0_pct', 'level_1_2_pct', 'level_3_4_pct']
-  const tabs = new Map([
-    ['plan_templates', [['id', 'name', 'age_category', 'total_weeks'], ['CAD27', 'Plan', 'cadete', '42']]],
-    ['plan_phases', [
-      header,
-      ['CAD27-PT', 'CAD27', '0', 'training', 'Pretemporada', '1', '6', 'Volver, medir y construir la base. Aprender la técnica.', '5', '35', '45', '20'],
-      ['CAD27-NAVIDAD', 'CAD27', '0', 'holiday', 'Navidad', '19', '20', '', '0', '', '', ''],
-    ]],
-  ])
-  const [preseason, christmas] = parseCatalogTables(tabs).mesocycles
-  assert.equal(preseason.phaseOrder, 0)
-  assert.equal(preseason.type, 'training')
-  assert.deepEqual(preseason.levelMix, { level0: 35, level12: 45, level34: 20 })
-  assert.equal(christmas.type, 'holiday')
-  assert.equal(christmas.levelMix, undefined)
+test('plan_phases reads phase order 0, with or without the retired level columns', () => {
+  const header = ['id', 'plan_template_id', 'phase_order', 'type', 'name', 'week_start', 'week_end', 'objective', 'load']
+  const preseasonRow = ['CAD27-PT', 'CAD27', '0', 'training', 'Pretemporada', '1', '6', 'Volver, medir y construir la base. Aprender la técnica.', '5']
+  const christmasRow = ['CAD27-NAVIDAD', 'CAD27', '0', 'holiday', 'Navidad', '19', '20', '', '0']
+  const layouts = [
+    [header, preseasonRow, christmasRow],
+    [[...header, 'level_0_pct', 'level_1_2_pct', 'level_3_4_pct'], [...preseasonRow, '35', '45', '20'], [...christmasRow, '', '', '']],
+  ]
+  for (const phaseRows of layouts) {
+    const tabs = new Map([
+      ['plan_templates', [['id', 'name', 'age_category', 'total_weeks'], ['CAD27', 'Plan', 'cadete', '42']]],
+      ['plan_phases', phaseRows],
+    ])
+    const [preseason, christmas] = parseCatalogTables(tabs).mesocycles
+    assert.equal(preseason.phaseOrder, 0)
+    assert.equal(preseason.type, 'training')
+    assert.equal(preseason.load, 5)
+    assert.equal(christmas.type, 'holiday')
+    assert.ok(!('levelMix' in preseason))
+  }
 })
 
 const credentials = { spreadsheetId: 'unused', clientEmail: 'unused', privateKey: 'unused' }

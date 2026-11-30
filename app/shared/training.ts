@@ -52,14 +52,6 @@ export interface MesocycleRecord {
   weekEnd: number
   objective: string
   load: number
-  /** Share of the block per player level (0 · I-II · III-IV), in percent; absent when not set. */
-  levelMix?: PhaseLevelMix
-}
-
-export interface PhaseLevelMix {
-  level0: number
-  level12: number
-  level34: number
 }
 
 export type MicrocycleStatus = 'planned' | 'active' | 'completed'

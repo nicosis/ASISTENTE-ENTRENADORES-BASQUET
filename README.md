@@ -18,7 +18,7 @@ Hay tres capas: la biblioteca de ejercicios, la **plantilla** del plan (reutiliz
 | Hoja | Contenido |
 | --- | --- |
 | `plan_templates` | Plantilla del plan anual (`id`, `name`, `age_category`, `total_weeks`): 42 semanas, categoría cadete. |
-| `plan_phases` | Fases (mesociclos) de una plantilla: `id`, `plan_template_id`, `phase_order`, `type`, `name`, `week_start`, `week_end`, `objective`, `load` (intensidad 0-10), `level_0_pct`, `level_1_2_pct`, `level_3_4_pct` (% del bloque por niveles 0 · I-II · III-IV). Su `phase_order` es el número de mesociclo que usa `plan`; `0` marca la pretemporada y los recesos, que no tienen filas en `plan`. |
+| `plan_phases` | Fases (mesociclos) de una plantilla: `id`, `plan_template_id`, `phase_order`, `type`, `name`, `week_start`, `week_end`, `objective`, `load` (intensidad 0-10). Su `phase_order` es el número de mesociclo que usa `plan`; `0` marca la pretemporada y los recesos, que no tienen filas en `plan`. |
 | `plan` | Ejercicios de cada sesión, copiados del master: `id`, `mesociclo`, `bloque` (Activa, Rápido, Fuerte, Juega), `seccion` (A o B), `categoria`, `numero_ejercicio`, `ejercicio_id`, `descripcion` (tip propio de la fila, opcional), `carga` (repeticiones) y `tiempo` (segundos). |
 | `ejercicios` | Ficha de cada ejercicio, copiada del master: `ejercicio_id`, `nombre`, `tip_01`–`tip_03`, `progresion_facil` y `progresion_dificil`. |
 | `plan_tests` | Pruebas del combine (S1, S21 y S42) de una plantilla: `id`, `plan_template_id`, `test_order`, `name`, `protocol`, `milestone_weeks`. |

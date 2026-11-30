@@ -1221,13 +1221,6 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
                 <span v-if="ph.objective" class="phase-row-objective">
                   <span>Objetivo</span>
                   {{ ph.objective }}
-                  <small v-if="ph.levelMix" class="phase-row-levels">
-                    Bloque por niveles (0 · I-II · III-IV):
-                    <strong
-                      >{{ ph.levelMix.level0 }} · {{ ph.levelMix.level12 }} ·
-                      {{ ph.levelMix.level34 }} %</strong
-                    >
-                  </small>
                 </span>
               </div>
               <div class="week-grid" aria-label="Semanas de la fase">
@@ -2281,9 +2274,6 @@ legend {
 .phase-row-objective {
   color: var(--muted);
   font-size: 12px;
-}
-.phase-row-levels strong {
-  color: var(--ink);
 }
 .phase-row-objective span {
   color: #5f7491;

@@ -593,16 +593,6 @@ async function fetchRowsByTab(
 
 const field = (record: HeaderRow, key: string, fallback = ''): string => record[key] || fallback
 
-/** Level mix of a phase from its three percent columns; undefined unless all three are numbers. */
-function parseLevelMix(record: HeaderRow): MesocycleRecord['levelMix'] {
-  const cells = ['level_0_pct', 'level_1_2_pct', 'level_3_4_pct'].map((key) => field(record, key).trim())
-  if (cells.some((cell) => !cell)) return undefined
-  const values = cells.map((cell) => Number(cell.replace('%', '').replace(',', '.')))
-  if (values.some((value) => !Number.isFinite(value))) return undefined
-  const [level0, level12, level34] = values as [number, number, number]
-  return { level0, level12, level34 }
-}
-
 export function parseCatalogTables(rowsByTab: Map<string, string[][]>): TrainingCatalogTables {
   const records = (title: string) => rowsByHeader(rowsByTab.get(title) || [])
 
@@ -623,7 +613,6 @@ export function parseCatalogTables(rowsByTab: Map<string, string[][]>): Training
     weekEnd: fieldNumber(record, 'week_end', 1),
     objective: field(record, 'objective'),
     load: fieldNumber(record, 'load', 0),
-    levelMix: parseLevelMix(record),
   })).filter((item) => item.id)
 
   const tests: TestRecord[] = records(SHEET_TITLES.planTests).map((record) => ({
