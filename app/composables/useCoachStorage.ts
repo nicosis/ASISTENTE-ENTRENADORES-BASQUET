@@ -80,7 +80,6 @@ export interface GeneratedSessionResponse {
   isDeload: boolean;
   session: PlanSessionRecord;
   objective: string;
-  duration: number;
   rationale: string;
   trainingBlocks: HydratedSessionBlock[];
 }

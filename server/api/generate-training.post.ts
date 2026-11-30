@@ -153,7 +153,6 @@ export default defineEventHandler(async (event) => {
       isDeload: cadeteRestWeek || hydrated.isDeload,
       session: hydrated.session,
       objective: hydrated.session.name,
-      duration: hydrated.session.totalMinutes,
       rationale: `${hydrated.phase.name} (Semana ${hydrated.weekNumber} · Carga ${hydrated.loadIndex}/10): ${hydrated.phase.objective}`,
       trainingBlocks: cadeteRestWeek ? hydrated.blocks.map(block => ({
         ...block,

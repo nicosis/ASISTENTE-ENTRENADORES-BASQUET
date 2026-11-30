@@ -95,7 +95,7 @@ export interface PlanSessionRecord {
   order: number
   name: string
   focus: string
-  totalMinutes: number
+  totalSeconds: number
 }
 
 export interface HydratedBlockExercise {
@@ -114,7 +114,7 @@ export interface HydratedSessionBlock {
   sessionId: string
   blockOrder: number
   name: string
-  minutes: number
+  seconds: number
   format: string
   items: HydratedBlockExercise[]
 }
@@ -347,8 +347,15 @@ export function getSeasonSessionOffset(
   return sessions
 }
 
-function totalMinutesOf(items: PlanItemRecord[]): number {
-  return Math.round(items.reduce((sum, item) => sum + item.seconds, 0) / 60)
+function totalSecondsOf(items: PlanItemRecord[]): number {
+  return items.reduce((sum, item) => sum + item.seconds, 0)
+}
+
+export function formatDuration(totalSeconds: number): string {
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+  if (!seconds) return `${minutes} min`
+  return minutes ? `${minutes} min ${seconds} s` : `${seconds} s`
 }
 
 function planSessionsFor(
@@ -357,7 +364,7 @@ function planSessionsFor(
   items: PlanItemRecord[],
   frequency: Frequency,
 ): PlanSessionRecord[] {
-  const totalMinutes = totalMinutesOf(items)
+  const totalSeconds = totalSecondsOf(items)
   return TRAINING_DAYS.slice(0, frequency).map((day, index) => ({
     id: `${phase.id}-${section}`,
     mesocycleId: phase.id,
@@ -366,7 +373,7 @@ function planSessionsFor(
     order: index + 1,
     name: planSectionLabel(section),
     focus: phase.name,
-    totalMinutes,
+    totalSeconds,
   }))
 }
 
@@ -441,7 +448,7 @@ export function getHydratedSession(
       sessionId: session.id,
       blockOrder: blockIndex + 1,
       name: blockName,
-      minutes: totalMinutesOf(blockItems),
+      seconds: totalSecondsOf(blockItems),
       format: [...new Set(blockItems.map((item) => item.category).filter(Boolean))].join(' · '),
       items: blockItems.map((item) => {
         const exercise = catalog.exercises.find((ex) => ex.id === item.exerciseId)
