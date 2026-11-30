@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  formatDuration,
   getHydratedSession,
   getMesocycles,
   getTrainingDataStatus,
@@ -63,6 +64,23 @@ test('a session opens the plan rows of the chosen section: Carga is section A', 
   assert.equal(session.blocks[1].minutes, 1)
   assert.equal(session.blocks[1].format, 'Tren inferior')
   assert.equal(session.session.totalMinutes, 2)
+})
+
+test('a block keeps its exact duration in seconds, without rounding', () => {
+  const planItems = catalog.planItems.map((entry) =>
+    entry.block === 'Activa' && entry.section === 'A' ? { ...entry, seconds: 45 } : entry,
+  )
+  const session = getHydratedSession({ ...params, weekNumber: 2, section: 'A' }, { ...catalog, planItems })
+  assert.equal(session.blocks[0].seconds, 90)
+  assert.equal(session.blocks[1].seconds, 60)
+  assert.equal(session.session.totalSeconds, 150)
+})
+
+test('formatDuration shows minutes and the remaining seconds', () => {
+  assert.equal(formatDuration(90), '1 min 30 s')
+  assert.equal(formatDuration(60), '1 min')
+  assert.equal(formatDuration(45), '45 s')
+  assert.equal(formatDuration(0), '0 min')
 })
 
 test('Afinamiento opens section B in any week of the mesocycle', () => {

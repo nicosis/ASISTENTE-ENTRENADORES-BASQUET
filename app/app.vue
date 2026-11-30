@@ -14,6 +14,7 @@ import {
   phaseKindLabel,
   planSectionLabel,
 } from "~/shared/planSection";
+import { formatDuration } from "~/shared/training";
 
 /** Category label of a team's active season (seasons store only age_category). */
 function activeSeasonLabelFor(teamId: string): string {
@@ -1063,7 +1064,7 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
                     selectedDay === item.day &&
                     selectedSection === variant.section
                       ? "Preparando…"
-                      : `${variant.name} · ${variant.totalMinutes} min →`
+                      : `${variant.name} · ${formatDuration(variant.totalSeconds)} →`
                   }}
                 </button>
                 <button
@@ -1378,10 +1379,10 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
         SESIÓN {{ selectedSeasonSession.sessionNumber }} DE LA TEMPORADA ·
         SEMANA {{ selectedSeasonSession.weekNumber }} · DÍA
         {{ selectedSeasonSession.day.replace("dia", "") }} ·
-        {{ session.duration }} MINUTOS TOTALES
+        {{ formatDuration(session.session.totalSeconds).toUpperCase() }} TOTALES
       </p>
       <p v-else class="eyebrow">
-        SESIÓN · {{ session.duration }} MINUTOS TOTALES
+        SESIÓN · {{ formatDuration(session.session.totalSeconds).toUpperCase() }} TOTALES
       </p>
       <p class="eyebrow">
         {{ mesocycleLabel(session.phase).toUpperCase() }} ·
@@ -1393,7 +1394,7 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
       <div class="session-overview" aria-label="Resumen de la sesión">
         <div>
           <span class="eyebrow">DURACIÓN</span>
-          <strong>{{ session.duration }} min</strong>
+          <strong>{{ formatDuration(session.session.totalSeconds) }}</strong>
         </div>
         <div>
           <span class="eyebrow">BLOQUES</span>
@@ -1424,11 +1425,11 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
             v-for="(blk, idx) in session.trainingBlocks"
             :key="blk.id"
             :style="{
-              flex: blk.minutes,
+              flex: blk.seconds,
               background: blockPalette[idx % blockPalette.length],
             }"
           >
-            {{ blk.name }} ({{ blk.minutes }}')
+            {{ blk.name }} ({{ formatDuration(blk.seconds) }})
           </div>
         </div>
       </div>
@@ -1447,7 +1448,7 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
               <h2>{{ blk.name }}</h2>
               <p>{{ blk.format }}</p>
             </div>
-            <strong class="block-minutes-badge">{{ blk.minutes }} min</strong>
+            <strong class="block-minutes-badge">{{ formatDuration(blk.seconds) }}</strong>
           </header>
 
           <ol class="exercise-list">
@@ -2699,7 +2700,7 @@ legend {
 
 /* Vista de sesión por bloques */
 .session-page {
-  width: min(860px, calc(100% - 44px));
+  width: min(1080px, calc(100% - 44px));
 }
 .session-page .back {
   display: inline-block;
@@ -2736,6 +2737,7 @@ legend {
   justify-content: center;
   padding: 0 8px;
   color: #fff;
+  min-width: max-content;
   font-size: 11.5px;
   font-weight: 700;
   white-space: nowrap;
@@ -3145,6 +3147,7 @@ textarea:focus-visible {
     font-size: 21px;
   }
   .session-timebar div {
+    min-width: 0;
     font-size: 10px;
   }
 }
