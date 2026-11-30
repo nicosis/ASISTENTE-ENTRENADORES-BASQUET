@@ -95,7 +95,6 @@ export interface PlanSessionRecord {
   order: number
   name: string
   focus: string
-  totalMinutes: number
   totalSeconds: number
 }
 
@@ -115,7 +114,6 @@ export interface HydratedSessionBlock {
   sessionId: string
   blockOrder: number
   name: string
-  minutes: number
   seconds: number
   format: string
   items: HydratedBlockExercise[]
@@ -353,10 +351,6 @@ function totalSecondsOf(items: PlanItemRecord[]): number {
   return items.reduce((sum, item) => sum + item.seconds, 0)
 }
 
-function totalMinutesOf(items: PlanItemRecord[]): number {
-  return Math.round(totalSecondsOf(items) / 60)
-}
-
 export function formatDuration(totalSeconds: number): string {
   const minutes = Math.floor(totalSeconds / 60)
   const seconds = totalSeconds % 60
@@ -370,7 +364,6 @@ function planSessionsFor(
   items: PlanItemRecord[],
   frequency: Frequency,
 ): PlanSessionRecord[] {
-  const totalMinutes = totalMinutesOf(items)
   const totalSeconds = totalSecondsOf(items)
   return TRAINING_DAYS.slice(0, frequency).map((day, index) => ({
     id: `${phase.id}-${section}`,
@@ -380,7 +373,6 @@ function planSessionsFor(
     order: index + 1,
     name: planSectionLabel(section),
     focus: phase.name,
-    totalMinutes,
     totalSeconds,
   }))
 }
@@ -456,7 +448,6 @@ export function getHydratedSession(
       sessionId: session.id,
       blockOrder: blockIndex + 1,
       name: blockName,
-      minutes: totalMinutesOf(blockItems),
       seconds: totalSecondsOf(blockItems),
       format: [...new Set(blockItems.map((item) => item.category).filter(Boolean))].join(' · '),
       items: blockItems.map((item) => {

@@ -61,9 +61,9 @@ test('a session opens the plan rows of the chosen section: Carga is section A', 
   assert.deepEqual(session.blocks[0].items.map((entry) => entry.exerciseId), ['EJ-001', 'EJ-002'])
   assert.equal(session.blocks[0].items[1].tip, 'Tip propio')
   assert.equal(session.blocks[1].items[0].dose, 'X6 POR LADO · 60"')
-  assert.equal(session.blocks[1].minutes, 1)
+  assert.equal(session.blocks[1].seconds, 60)
   assert.equal(session.blocks[1].format, 'Tren inferior')
-  assert.equal(session.session.totalMinutes, 2)
+  assert.equal(session.session.totalSeconds, 120)
 })
 
 test('a block keeps its exact duration in seconds, without rounding', () => {
@@ -106,9 +106,9 @@ test('every training day of the week offers Carga and Afinamiento', () => {
   assert.deepEqual(sessions.map((entry) => [entry.day, entry.order]), [['dia1', 1], ['dia2', 2], ['dia3', 3]])
   for (const entry of sessions) {
     assert.equal(entry.focus, 'Fase 1')
-    assert.deepEqual(entry.variants.map((variant) => [variant.section, variant.name, variant.id, variant.totalMinutes]), [
-      ['A', 'Carga', 'CAD27-MES01-A', 2],
-      ['B', 'Afinamiento', 'CAD27-MES01-B', 1],
+    assert.deepEqual(entry.variants.map((variant) => [variant.section, variant.name, variant.id, variant.totalSeconds]), [
+      ['A', 'Carga', 'CAD27-MES01-A', 120],
+      ['B', 'Afinamiento', 'CAD27-MES01-B', 30],
     ])
     assert.ok(entry.variants.every((variant) => variant.day === entry.day))
   }
