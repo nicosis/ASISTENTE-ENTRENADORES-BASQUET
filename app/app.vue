@@ -2790,6 +2790,7 @@ legend {
 .exercise-content {
   padding: 14px 18px;
   display: grid;
+  align-content: start;
   gap: 6px;
 }
 .exercise-meta-top {
