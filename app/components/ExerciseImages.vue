@@ -1,32 +1,33 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { EXERCISE_IMAGE_PLACEHOLDER_URL, getExerciseImages } from '~/shared/exerciseImages'
+import {
+  type ExerciseImage,
+  getExerciseImagePlaceholder,
+  getExerciseImages,
+} from '~/shared/exerciseImages'
 
-const props = defineProps<{ exerciseId: string; exerciseName: string }>()
+const props = defineProps<{ exerciseId: string; exerciseName: string; blockName?: string }>()
+const placeholderUrl = computed(() => getExerciseImagePlaceholder(props.blockName))
 const failedUrls = ref<string[]>([])
 const selectedImage = ref<ExerciseImage | null>(null)
 const selectedImageLabel = ref<string | null>(null)
 const closeButton = ref<HTMLButtonElement | null>(null)
 
-interface ExerciseImage {
-  label: string
-  url?: string
-}
-
 function resolveUrl(url: string): string {
-  return failedUrls.value.includes(url) ? EXERCISE_IMAGE_PLACEHOLDER_URL : url
+  return failedUrls.value.includes(url) ? placeholderUrl.value : url
 }
 
-const images = computed<ExerciseImage[]>(() => {
-  const exerciseImages = getExerciseImages(props.exerciseId)
-  return [
-    { label: 'Posición inicial', url: resolveUrl(exerciseImages.initial) },
-    { label: 'Posición final', url: resolveUrl(exerciseImages.final) },
-  ]
-})
+const images = computed<ExerciseImage[]>(() =>
+  getExerciseImages(props.exerciseId, props.blockName).map((image) => ({
+    ...image,
+    url: resolveUrl(image.url),
+  })),
+)
+
+const isSingleImage = computed(() => images.value.length === 1)
 
 const isInConstruction = computed(() =>
-  images.value.some((image) => image.url === EXERCISE_IMAGE_PLACEHOLDER_URL),
+  images.value.some((image) => image.url === placeholderUrl.value),
 )
 
 function markUnavailable(url: string): void {
@@ -54,7 +55,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
 </script>
 
 <template>
-  <div class="exercise-images" :aria-label="`Imágenes de ${exerciseName}`">
+  <div
+    class="exercise-images"
+    :class="{ 'is-single': isSingleImage }"
+    :aria-label="`Imágenes de ${exerciseName}`"
+  >
     <span class="exercise-id-badge">{{ exerciseId }}</span>
     <p v-if="isInConstruction" class="exercise-images-note">Imágenes en construcción</p>
     <figure v-for="image in images" :key="image.label" class="exercise-image">
@@ -100,7 +105,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
           <span class="exercise-id-badge">{{ exerciseId }}</span>
           {{ exerciseName }}
         </p>
-        <div class="exercise-image-modal-grid">
+        <div class="exercise-image-modal-grid" :class="{ 'is-single': isSingleImage }">
           <figure v-for="image in images" :key="`modal-${image.label}`" class="exercise-image-modal-figure">
             <figcaption :class="{ 'is-selected': image.label === selectedImageLabel }">
               {{ image.label }}
@@ -217,6 +222,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
   min-width: 0;
+}
+.exercise-images.is-single,
+.exercise-image-modal-grid.is-single {
+  grid-template-columns: minmax(0, 1fr);
 }
 .exercise-image-modal-figure {
   min-width: 0;

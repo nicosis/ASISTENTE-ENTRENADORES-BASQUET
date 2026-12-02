@@ -1449,13 +1449,14 @@ function handleConfirmDeleteTeam(teamId: string, teamName: string): void {
               <ExerciseImages
                 :exercise-id="item.exercise.id"
                 :exercise-name="item.exercise.name"
+                :block-name="blk.name"
               />
               <div class="exercise-content">
                 <div v-if="item.category" class="exercise-meta-top">
                   <span>{{ item.category }}</span>
                 </div>
                 <h3>{{ item.exercise.name }}</h3>
-                <strong class="dose-pill">Dosis: {{ item.dose }}</strong>
+                <strong class="dose-pill">Carga: {{ item.dose }}</strong>
                 <p v-if="item.tip" class="cue-highlight">
                   <strong>Clave del entrenador:</strong>
                   {{ item.tip }}
