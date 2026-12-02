@@ -60,8 +60,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
     :class="{ 'is-single': isSingleImage }"
     :aria-label="`Imágenes de ${exerciseName}`"
   >
-    <span class="exercise-id-badge">{{ exerciseId }}</span>
-    <p v-if="isInConstruction" class="exercise-images-note">Imágenes en construcción</p>
+    <div class="exercise-images-header">
+      <span class="exercise-id-badge">{{ exerciseId }}</span>
+      <p v-if="isInConstruction" class="exercise-images-note">Imágenes en construcción</p>
+    </div>
     <figure v-for="image in images" :key="image.label" class="exercise-image">
       <figcaption>{{ image.label }}</figcaption>
       <button
@@ -133,9 +135,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
   padding: 12px;
   background: var(--soft);
 }
+.exercise-images-header {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 6px 8px;
+}
 .exercise-id-badge {
   display: inline-flex;
-  grid-column: 1 / -1;
   width: fit-content;
   border-radius: 4px;
   padding: 3px 6px;
@@ -146,7 +154,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
   letter-spacing: 0.04em;
 }
 .exercise-images-note {
-  grid-column: 1 / -1;
   margin: 0;
   color: var(--ink);
   font-size: 11px;
@@ -227,6 +234,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
 .exercise-image-modal-grid.is-single {
   grid-template-columns: minmax(0, 1fr);
 }
+.exercise-images.is-single .exercise-image {
+  max-width: 220px;
+}
 .exercise-image-modal-figure {
   min-width: 0;
   margin: 0;
@@ -262,6 +272,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
 .exercise-image-modal-close:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
+}
+/* Stacked card (see .exercise-card in app.vue): keep images as thumbnails so the name stays near the top. */
+@media (max-width: 820px) {
+  .exercise-images {
+    grid-template-columns: repeat(2, minmax(0, 120px));
+    padding: 10px 12px;
+  }
+  .exercise-images.is-single {
+    grid-template-columns: minmax(0, 170px);
+  }
 }
 @media (max-width: 640px) {
   .exercise-image-modal {

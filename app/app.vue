@@ -2781,7 +2781,7 @@ legend {
 }
 .exercise-card {
   display: grid;
-  grid-template-columns: minmax(220px, 38%) 1fr;
+  grid-template-columns: minmax(200px, 28%) 1fr;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 11px;
@@ -3137,6 +3137,19 @@ textarea:focus-visible {
   }
   .session-block-header h2 {
     font-size: 21px;
+  }
+  .session-page {
+    width: calc(100% - 32px);
+  }
+  .session-block-header {
+    padding: 14px 12px;
+  }
+  .exercise-list {
+    gap: 10px;
+    padding: 8px;
+  }
+  .exercise-content {
+    padding: 12px 14px;
   }
   .session-timebar div {
     min-width: 0;
